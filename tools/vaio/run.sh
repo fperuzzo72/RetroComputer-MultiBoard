@@ -26,7 +26,8 @@ pcm.capture { type file; slave.pcm "null"; file "$ROOT/build/vaio/sound.raw"; fo
 ASOUND
 docker run --rm --platform linux/amd64 -v "$ROOT:$ROOT" -v "$CARD:$CARD" -v "$NVS:$NVS" \
     -e RETRO_FB="$FB" -e RETRO_KEYS="$KEYS" alpine:3.24 sh -c "
-apk add -q alsa-lib libstdc++ zlib >/dev/null 2>&1
+# the DNS in the container fails now and then: tried again
+for i in 1 2 3 4 5; do apk add -q alsa-lib libstdc++ zlib >/dev/null 2>&1 && break; sleep 3; done
 cp $ROOT/build/vaio/asound.conf /etc/asound.conf
 cd $ROOT/build/vaio/out
 LD_LIBRARY_PATH=. timeout $SECS ./retro '$CARD' '$NVS'
