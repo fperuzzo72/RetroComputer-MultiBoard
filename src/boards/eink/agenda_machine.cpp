@@ -24,6 +24,7 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <WiFi.h>
 #include <SDCardManager.h>
 #include <esp_heap_caps.h>
 #include <time.h>
@@ -42,6 +43,8 @@
 #include "store/daylog.h"
 #include "store/money.h"
 #include "sync/caldav.h"
+#include "sync/crosspoint_wifi.h"
+#include <esp_mac.h>
 #include "ui/app.h"
 #include "ui/canvas.h"
 
@@ -95,7 +98,8 @@ static Money money(&card);
 
 static uint8_t *picture;            /* the Agenda's, gfx::STRIDE x gfx::H */
 static volatile bool is_ready;
-static volatile bool want_sync_test, want_reload;
+static volatile bool want_sync_test, want_reload, want_scan, want_wifi_test;
+static uint32_t wifi_t0;
 static volatile int threshold = AGENDA_THRESHOLD;
 static volatile bool want_redraw;
 static unsigned long draws;
@@ -196,6 +200,7 @@ static int run_sync(bool dry)
     Serial.printf("[sync] %s, internal free %u (largest %u)\n", dry ? "TEST: nothing is sent or written" : "start",
                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     const uint32_t t0 = millis();
+    wifi_t0 = t0;
     const bool ok = net_sync(&card, today, now, progress, &summary, dry);
     heap_caps_malloc_extmem_enable(16);
     Serial.printf("[sync] %s: %s, %u ms, internal free %u (largest %u)\n", ok ? "done" : "FAILED", summary.c_str(),
@@ -228,8 +233,71 @@ static void *tls_calloc(size_t n, size_t size)
     return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
+/* Why Wi-Fi did not connect, which net_sync's status code does not say:
+ * the iPhone's hotspot stayed at status 0 for 15s on some tries and
+ * connected on others (2026-11-30). Every disconnect with its reason
+ * (esp_wifi's wifi_err_reason_t: 201 no AP found, 15 four-way handshake
+ * timeout, 2 auth expired, 204 handshake failed...), and `wifi scan`
+ * lists what the radio sees. */
+static void wifi_event(arduino_event_id_t event, arduino_event_info_t info)
+{
+    if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
+        Serial.printf("[wifi] disconnected from %.*s, reason %u, rssi %d\n", info.wifi_sta_disconnected.ssid_len,
+                      (const char *)info.wifi_sta_disconnected.ssid, info.wifi_sta_disconnected.reason,
+                      info.wifi_sta_disconnected.rssi);
+    else if (event == ARDUINO_EVENT_WIFI_STA_CONNECTED)
+        Serial.printf("[wifi] associated with %.*s, channel %u\n", info.wifi_sta_connected.ssid_len,
+                      (const char *)info.wifi_sta_connected.ssid, info.wifi_sta_connected.channel);
+    else if (event == ARDUINO_EVENT_WIFI_STA_START)
+        Serial.println("[wifi] station started");
+    else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP)
+        Serial.printf("[wifi] got IP " IPSTR " after %lu ms\n", IP2STR(&info.got_ip.ip_info.ip),
+                      (unsigned long)(millis() - wifi_t0));
+    if (event == ARDUINO_EVENT_WIFI_STA_CONNECTED)
+        Serial.printf("[wifi]   (associated after %lu ms)\n", (unsigned long)(millis() - wifi_t0));
+}
+
+static void wifi_scan(void)
+{
+    WiFi.mode(WIFI_STA);
+    const int n = WiFi.scanNetworks();
+    Serial.printf("[wifi] scan: %d network(s)\n", n);
+    for (int i = 0; i < n; i++)
+        Serial.printf("[wifi]   %-32s ch %2d  %4d dBm  auth %d\n", WiFi.SSID(i).c_str(), WiFi.channel(i), WiFi.RSSI(i),
+                      (int)WiFi.encryptionType(i));
+    WiFi.scanDelete();
+    WiFi.mode(WIFI_OFF);
+    Serial.printf("[wifi] off, internal free %u (largest %u)\n", heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                  heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+}
+
+/* `wifi teste`: the first network CrossPlay knows, joined the way
+ * net_sync joins it, but waited for up to 60s, every step timed: how long
+ * the iPhone's hotspot takes to hand out an address. The password is
+ * decoded here, on the device, and never printed. */
+static void wifi_test(void)
+{
+    std::string json;
+    if (!card.read(CROSSPOINT_WIFI_PATH, &json)) { Serial.println("[wifi] no wifi.json"); return; }
+    uint8_t mac[6] = {};
+    esp_efuse_mac_get_default(mac);
+    const auto nets = crosspoint_wifi(json, mac);
+    json.clear();
+    if (nets.empty()) { Serial.println("[wifi] no network in wifi.json"); return; }
+    WiFi.mode(WIFI_STA);
+    wifi_t0 = millis();
+    Serial.printf("[wifi] joining %s, waiting up to 60s\n", nets[0].first.c_str());
+    WiFi.begin(nets[0].first.c_str(), nets[0].second.c_str());
+    while (WiFi.status() != WL_CONNECTED && millis() - wifi_t0 < 60000) delay(100);
+    Serial.printf("[wifi] %s after %lu ms (status %d)\n", WiFi.status() == WL_CONNECTED ? "connected" : "NOT connected",
+                  (unsigned long)(millis() - wifi_t0), (int)WiFi.status());
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+}
+
 static void a_run(void)
 {
+    WiFi.onEvent(wifi_event);
     mbedtls_platform_set_calloc_free(tls_calloc, free);
     picture = (uint8_t *)heap_caps_malloc(gfx::STRIDE * gfx::H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!picture || !agenda_view_begin()) {
@@ -288,6 +356,8 @@ static void a_run(void)
         }
         if (r & APP_SYNC) r |= run_sync(false);
         if (want_sync_test) { want_sync_test = false; r |= run_sync(true); }
+        if (want_scan) { want_scan = false; wifi_scan(); }
+        if (want_wifi_test) { want_wifi_test = false; wifi_test(); }
         ring(app_alarm_up(), ms);
         if (r & (APP_CHANGED | APP_CLEAN)) show(r);
     }
@@ -312,6 +382,8 @@ static void a_switch_to(int entry) { (void)entry; }
 
 /*   SYNC TESTE      Sincronizar without sending or writing anything: the
  *                   decisions, logged (run it before a real one)
+ *   wifi scan       the networks the radio sees, channel, signal, auth
+ *   wifi teste      join the first known network, timed, up to 60s
  *   agenda reload   read the card again (after `put`)
  *   agenda limiar N the threshold from grey to black, 0-255 */
 static int a_debug_command(const char *line)
@@ -319,6 +391,14 @@ static int a_debug_command(const char *line)
     int n;
     if (!strcmp(line, "SYNC TESTE") || !strcmp(line, "sync teste")) {
         want_sync_test = true;
+        return 1;
+    }
+    if (!strcmp(line, "wifi teste")) {
+        want_wifi_test = true;
+        return 1;
+    }
+    if (!strcmp(line, "wifi scan")) {
+        want_scan = true;
         return 1;
     }
     if (!strcmp(line, "agenda reload")) {
@@ -341,7 +421,7 @@ static int a_debug_command(const char *line)
 
 static const char *a_debug_help(void)
 {
-    return "SYNC TESTE | agenda reload | agenda limiar N";
+    return "SYNC TESTE | wifi scan | agenda reload | agenda limiar N";
 }
 
 extern "C" const Machine agenda_machine = {
