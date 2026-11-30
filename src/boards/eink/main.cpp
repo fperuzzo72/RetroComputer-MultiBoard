@@ -355,6 +355,7 @@ static void key(unsigned usage)
 {
     uint8_t r[8] = {0};
     r[2] = (uint8_t)usage;
+    if (!machine->hid_report) return;   /* the Agenda: no keyboard */
     if (ble_started) ble_keyboard_inject(r); else machine->hid_report(r);
     delay(80);
     r[2] = 0;
@@ -706,8 +707,16 @@ void setup()
      * and umac longjmps back into its loop out of bus errors. */
     xTaskCreatePinnedToCore(machineTask, "machine", 16384, NULL, 5, NULL, 1);
 
-    /* The keyboard after the machine has its memory, as on the CYD. */
+    /* The keyboard after the machine has its memory, as on the CYD. Not
+     * for one that takes no keys (hid_report NULL: the Agenda, whose
+     * Sincronizar needs the internal RAM NimBLE would hold for Wi-Fi and
+     * TLS; with it, 2.3kB were left, 2026-11-30). */
     for (int i = 0; i < 200 && !machine->ready(); i++) delay(25);
+    if (!machine->hid_report) {
+        Serial.printf("BLE: not started, %s takes no keyboard; internal %u free\n", machine->name,
+                      heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        return;
+    }
     ble_keyboard_init();
     ble_started = true;
 }

@@ -57,3 +57,6 @@ lib/dosbox-pure/*.so
 android/app/src/main/jniLibs/
 build/scummvm/
 build/vaio/
+
+# built by tools/agenda_eink
+tools/agenda_eink/shots

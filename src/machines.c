@@ -13,6 +13,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef HAVE_MACHINE_AGENDA
+extern const Machine agenda_machine;
+#endif
 #ifdef HAVE_MACHINE_MSX
 extern const Machine msx_machine;
 #endif
@@ -42,6 +45,10 @@ extern const Machine scummvm_machine;
 #endif
 
 const Machine *const machine_list[] = {
+    /* not a computer: the owner's Agenda apps, first (his choice, 2026-11-30) */
+#ifdef HAVE_MACHINE_AGENDA
+    &agenda_machine,
+#endif
 #ifdef HAVE_MACHINE_MSX
     &msx_machine,
 #endif

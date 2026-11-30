@@ -741,6 +741,40 @@ VAIO's own trackpad never becomes an input device.
   first), and DETECT_OBJS given once on the command line (they take the
   engine list in twice and the link sees each detection.o twice).
 
+## The Agenda on the Paper Mono (2026-11-30)
+
+The owner's Agenda apps (`~/github/Agenda-PaperS3`: Início, Agenda,
+DayLog, Aniversários, Dinheiro, Sincronizar) are the first choice of the
+Paper Mono's boot menu (his request): the device has two 8MB slots and no
+room for a third. **Seen on the device by the owner**: readable in 1 bit,
+touch right, saves to the card, the five computers unchanged.
+
+- **A Machine, not a second path through main.cpp**
+  (`src/boards/eink/agenda_machine.cpp`): run() is the Agenda's loop, with
+  board_ui(1) on for good, so taps come through main.cpp's menu queue and
+  GPIO3 still refreshes and, held, goes back to the boot menu. Its exit
+  tile reads "Menu" (AGENDA_EXIT_LABEL) and restarts into the boot menu.
+- **Built from Agenda-PaperS3's checkout, not copied**:
+  `lib/agenda/library.json` points srcDir at `../../../Agenda-PaperS3/src`
+  (the two repos side by side in ~/github), model/store/ui/sync plus
+  hw/net.cpp and kindle/scale.cpp. papermono only.
+- **The picture** (`agenda_view.cpp`): the Kindle port's scale, 540x960 to
+  450x800, held upright with the buttons on the LEFT (the owner holds the
+  other apps that way; buttons right was the first try), grey to black
+  under 128 (`agenda limiar N` on the console). `tools/agenda_eink` turns
+  Agenda-PaperS3's host captures into what the panel shows; check there
+  first.
+- **No BLE while the Agenda runs** (hid_report NULL, main.cpp skips
+  ble_keyboard_init): with NimBLE up, 2.3kB of internal RAM were left and
+  Sincronizar could not have run; without it 67kB, and small allocations
+  go to PSRAM (heap_caps_malloc_extmem_enable(16)).
+- **Sincronizar not yet verified**: `SYNC TESTE` on the console reached
+  Wi-Fi and failed there (the only network in CrossPlay's
+  /.crosspoint/wifi.json was out of reach). After Wi-Fi the largest
+  internal block was 16kB; whether TLS fits is still to be measured.
+  The card holds the PaperS3's agenda data, its icloud-estado.txt
+  included, and /config/icloud.txt (sent by the owner; never read it).
+
 ## The Paper Mono: MSX, Spectrum and Macintosh (2026-09-28 night)
 
 `pio run -e papermono` carries all three, chosen at boot (chooser.cpp,

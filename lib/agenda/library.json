@@ -1,0 +1,21 @@
+{
+  "name": "agenda",
+  "version": "1.0.0",
+  "description": "The owner's Agenda apps (Agenda-PaperS3: Inicio, Agenda, DayLog, Aniversarios, Dinheiro, Sincronizar), built from that repository where it sits beside this one (~/github/Agenda-PaperS3), not copied. The screens, the data on the card, the iCloud sync and its Wi-Fi; the Paper Mono's side is src/boards/eink/agenda_machine.cpp.",
+  "build": {
+    "srcDir": "../../../Agenda-PaperS3/src",
+    "includeDir": "../../../Agenda-PaperS3/src",
+    "srcFilter": [
+      "-<*>",
+      "+<model/>",
+      "+<store/>",
+      "+<ui/>",
+      "+<sync/>",
+      "+<hw/net.cpp>",
+      "+<kindle/scale.cpp>"
+    ],
+    "flags": [
+      "-std=gnu++2a"
+    ]
+  }
+}
