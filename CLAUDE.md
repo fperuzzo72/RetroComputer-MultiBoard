@@ -757,7 +757,7 @@ touch right, saves to the card, the five computers unchanged.
 - **Built from Agenda-PaperS3's checkout, not copied**:
   `lib/agenda/library.json` points srcDir at `../../../Agenda-PaperS3/src`
   (the two repos side by side in ~/github), model/store/ui/sync plus
-  hw/net.cpp and kindle/scale.cpp. papermono only.
+  hw/net.cpp and kindle/scale.cpp. papermono and papers3.
 - **The picture** (`agenda_view.cpp`): the Kindle port's scale, 540x960 to
   450x800, held upright with the buttons on the LEFT (the owner holds the
   other apps that way; buttons right was the first try), grey to black
@@ -776,7 +776,11 @@ touch right, saves to the card, the five computers unchanged.
   227 events, 2 deletes in iCloud, 60s; internal free stayed ~21kB).
 - Each Wi-Fi start leaves ~18kB of internal RAM behind (64kB free before
   the first, ~46kB after); later runs lose no more.
-- The card holds the PaperS3's agenda data, its icloud-estado.txt
+- **The PaperS3 carries it too** (2026-11-30, the owner's test machine,
+  beside its own Agenda in app1): 1:1 on its 960x540 panel, held as its own
+  Agenda holds it; both read the same files on the card. Seen right on the
+  device by the owner. `tools/agenda_eink` takes EINK=PAPERS3.
+- The Paper Mono's card holds the PaperS3's agenda data, its icloud-estado.txt
   included, so the two devices sync as twins; /config/icloud.txt was sent
   by the owner (never read it).
 

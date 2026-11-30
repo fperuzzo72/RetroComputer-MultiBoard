@@ -21,37 +21,35 @@ bool agenda_view_begin(void)
     return true;
 }
 
-/* Held upright, point (x, y) is (799 - y, x) in the computers' upright
- * frame, and that, with the panel turned round (EINK_UPSIDE_DOWN), is
- * panel pixel (y, 479 - x): a column of the upright picture is a row of
- * the panel. */
+/* Held upright with the panel's top edge to the left, point (x, y) of
+ * the upright picture is panel pixel (y, PANEL_H - 1 - x), in the panel's
+ * own frame: a column of the picture is a row of the panel. On the Paper
+ * Mono that frame is the computers' upright one turned round
+ * (EINK_UPSIDE_DOWN); the canvas is in the panel's own frame either way. */
 void agenda_view_draw(const uint8_t *agenda, uint8_t *panel, int threshold)
 {
     if (!grey) return;
     scale.to_panel(agenda, grey, AGENDA_VIEW_W);
     const int stride = CANVAS_W / 8;
     for (int x = 0; x < AGENDA_VIEW_W; x++) {
-#if EINK_UPSIDE_DOWN
         uint8_t *row = panel + (CANVAS_H - 1 - x) * stride;
-#else
-        uint8_t *row = panel + x * stride;
-#endif
         memset(row, 0xFF, stride);
         for (int y = 0; y < AGENDA_VIEW_H; y++) {
             if (grey[y * AGENDA_VIEW_W + x] >= threshold) continue;
-#if EINK_UPSIDE_DOWN
-            const int px = y;
-#else
-            const int px = CANVAS_W - 1 - y;
-#endif
-            row[px >> 3] &= (uint8_t)~(0x80 >> (px & 7));
+            row[y >> 3] &= (uint8_t)~(0x80 >> (y & 7));
         }
     }
 }
 
+/* main.cpp's taps are in the computers' upright frame: back to the
+ * panel's own, then the inverse of the above. */
 bool agenda_view_touch(int x, int y, int *ax, int *ay)
 {
-    return scale.to_canvas(y, CANVAS_W - 1 - x, ax, ay);
+#if EINK_UPSIDE_DOWN
+    x = CANVAS_W - 1 - x;
+    y = CANVAS_H - 1 - y;
+#endif
+    return scale.to_canvas(CANVAS_H - 1 - y, x, ax, ay);
 }
 
 #endif

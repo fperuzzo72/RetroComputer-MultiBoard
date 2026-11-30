@@ -3,7 +3,8 @@
 # builds the firmware from the same place).
 AGENDA ?= ../../../Agenda-PaperS3
 ROOT = ../..
-CXXFLAGS = -DHAVE_MACHINE_AGENDA=1 -std=c++17 -O1 -Wall -Wno-unused-parameter -I$(ROOT)/src/boards/eink -I$(AGENDA)/src \
+EINK ?= PAPERMONO
+CXXFLAGS = -DEINK_BOARD_$(EINK)=1 -DHAVE_MACHINE_AGENDA=1 -std=c++17 -O1 -Wall -Wno-unused-parameter -I$(ROOT)/src/boards/eink -I$(AGENDA)/src \
 	-I$(ROOT)/freeink-sdk/libs/ui/FreeInkUI/include
 
 shots: shots.cpp $(ROOT)/src/boards/eink/agenda_view.cpp $(AGENDA)/src/kindle/scale.cpp

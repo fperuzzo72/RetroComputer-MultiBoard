@@ -1,7 +1,7 @@
 // The Agenda's preview captures as the Paper Mono shows them, through the
 // firmware's own src/boards/eink/agenda_view.cpp (and Agenda-PaperS3's
 // kindle/scale.cpp under it). Each 540x960 PGM (or 960x540, the week view,
-// turned back upright) becomes name-pm.pgm, 480x800, the panel as held for
+// turned back upright) becomes name-pm.pgm, the panel as held (480x800 on the Paper Mono, 540x960 with EINK=PAPERS3) for
 // the Agenda, read back out of the panel canvas so the turn is checked too.
 //   make -C tools/agenda_eink && tools/agenda_eink/shots [-t threshold] <file.pgm>...
 #include <cstdio>
@@ -36,15 +36,11 @@ int main(int argc, char** argv) {
                 canvas[uy * gfx::STRIDE + (ux >> 3)] |= 0x80 >> (ux & 7);
             }
         agenda_view_draw(canvas.data(), panel.data(), threshold);
-        // as held: (x, y) is upright (799 - y, x), which canvas_px's frame holds
+        // as held: (x, y) is panel pixel (y, PANEL_H - 1 - x), agenda_view.h
         std::vector<uint8_t> out(AGENDA_VIEW_W * AGENDA_VIEW_H);
         for (int y = 0; y < AGENDA_VIEW_H; y++)
             for (int x = 0; x < AGENDA_VIEW_W; x++) {
-                int px = CANVAS_W - 1 - y, py = x;
-#if EINK_UPSIDE_DOWN
-                px = CANVAS_W - 1 - px;
-                py = CANVAS_H - 1 - py;
-#endif
+                const int px = y, py = CANVAS_H - 1 - x;
                 const bool white = panel[py * (CANVAS_W / 8) + (px >> 3)] & (0x80 >> (px & 7));
                 out[y * AGENDA_VIEW_W + x] = white ? 255 : 0;
             }
