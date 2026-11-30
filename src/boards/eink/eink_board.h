@@ -13,6 +13,8 @@
  *   EINK_PANEL_W/H     the panel, in the frame the picture is drawn in
  *   EINK_UPSIDE_DOWN   held turned round from freeink-sdk's frame
  *   EINK_HAS_BUTTONS   two buttons the firmware can read (GPIO2, GPIO3)
+ *   EINK_POWER_BUTTON  a power button the firmware hears, and a way to cut
+ *                      the power itself (the Paper Mono's M5PM1 PMIC)
  *   EINK_OTHER_APP     what the boot menu's last choice goes back to
  *   EINK_BEEPER_PIN    the passive buzzer's gate (freeink-sdk's profile)
  *   EINK_MSX_HZ        the MSX's frame rate unless `hz` says otherwise
@@ -29,6 +31,9 @@
 #define EINK_PANEL_H      540
 #define EINK_UPSIDE_DOWN  0
 #define EINK_HAS_BUTTONS  0
+/* Its side button reaches only the power latch: two presses cut the
+ * power with no word to the firmware. */
+#define EINK_POWER_BUTTON 0
 /* What lives in the other app slot on the owner's device (the shared
  * table: CrossPoint in app0, this in app1). */
 #define EINK_OTHER_APP    "CrossPoint"
@@ -51,6 +56,7 @@
 #define EINK_PANEL_H      480
 #define EINK_UPSIDE_DOWN  1
 #define EINK_HAS_BUTTONS  1
+#define EINK_POWER_BUTTON 1
 #define EINK_OTHER_APP    "CrossPlay"
 #define EINK_BEEPER_PIN   42
 /* 60Hz: no hiss to avoid on this panel (the owner's choice, 2026-10-01).

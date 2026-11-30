@@ -68,9 +68,13 @@
 #include "ble_keyboard.h"
 #include <BoardConfig.h>
 
+#if EINK_POWER_BUTTON
+#include <M5Pm1.h>
+#endif
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "esp_system.h"
+#include "esp_sleep.h"
 
 static InputManager input;
 
@@ -146,6 +150,68 @@ static void upright(float nx, float ny, int *x, int *y)
     *x = PANEL_W - 1 - *x;
     *y = PANEL_H - 1 - *y;
 #endif
+}
+
+/* --- the power button ---------------------------------------------------
+ *
+ * On the Paper Mono it reaches only the M5PM1 PMIC, which freeink-sdk sets
+ * to pass clicks to the firmware (its own single-click reset off); the
+ * InputManager polls it every 250ms into BTN_POWER. One click switches the
+ * board off: a last picture, a full refresh so the panel is left clean,
+ * then the PMIC cuts the power, as CrossPlay does on this device. Before
+ * this the owner pressed twice, the PMIC's own power-off, and the panel
+ * kept whatever it showed with no sign the board was off. */
+
+static volatile bool power_clicked, power_off_go, power_claimed;
+static volatile unsigned long power_click_at;
+static unsigned long input_started_at;
+
+/* Asking is claiming: a machine that has seen the click is drawing its
+ * last picture, and the board's own "Desligado" must not go over it. The
+ * Agenda's redraw for this panel can take more than the 2s the board gave
+ * it at first, and the box landed in the middle of the agenda (owner,
+ * 2026-11-30). */
+extern "C" int board_power_off_pending(void)
+{
+    if (!power_clicked) return 0;
+    power_claimed = true;
+    return 1;
+}
+
+extern "C" void board_power_off(void)
+{
+    power_off_go = true;
+    for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
+}
+
+/* The board task's part: the refresh, then the cut. */
+static void power_off_now(void)
+{
+    Serial.println("power: switching off");
+    panel_request_full();
+    panel_service();
+#if EINK_POWER_BUTTON
+    Serial.flush();
+    if (freeink::m5pm1::requestShutdown()) delay(1000);   /* the PMIC drops the power */
+    Serial.println("power: the PMIC did not cut it (USB?); sleeping instead");
+    Serial.flush();
+#endif
+    esp_deep_sleep_start();
+}
+
+static void power_service(void)
+{
+    if (power_off_go) power_off_now();
+    /* (power_click_at was once millis() | 1, a flag and a time in one:
+     * on an even millisecond it lay 1ms ahead, the subtraction wrapped,
+     * and the board's own box went up at once, before the Agenda could
+     * draw. Measured 2026-11-30: the Agenda takes 384ms.) */
+    if (power_clicked && (long)(millis() - power_click_at) > (power_claimed ? 20000L : 2000L)) {
+        /* no machine drew its own last picture (or one claimed it and
+         * never finished) */
+        panel_message("Desligado", NULL);
+        power_off_now();
+    }
 }
 
 /* --- the two buttons ----------------------------------------------------- */
@@ -289,6 +355,7 @@ static void touch_service(void)
  *              whole panel for the others): tools/fbdump.py makes a PNG of
  *              it, so the screen can be checked with nobody looking
  *   o          open the selector (MSX, Spectrum), as a tap would
+ *   desligar   as one click of the power button: switch the board off
  *   anything else goes to the machine's own debug_command
  */
 
@@ -535,6 +602,10 @@ static void console_command(const char *line)
             e.close();
         }
         if (dir) dir.close();
+    } else if (!strcmp(line, "desligar")) {
+        /* the power button's click, from the console */
+        power_click_at = millis();
+        power_clicked = true;
     } else if (!strcmp(line, "o")) {
         if (!machine->pointer) selector_open();
     } else if (!machine->debug_command(line)) {
@@ -564,6 +635,7 @@ static void inputTask(void *arg)
 {
     (void)arg;
     unsigned long last = millis();
+    input_started_at = last;
     for (;;) {
         const unsigned long now = millis();
         if (now - last > input_gap_max) input_gap_max = now - last;
@@ -572,6 +644,21 @@ static void inputTask(void *arg)
         xSemaphoreTake(i2c_lock, portMAX_DELAY);
         input.update();
         xSemaphoreGive(i2c_lock);
+#if EINK_POWER_BUTTON
+        /* The click that switched the board on is still in the PMIC when
+         * it boots, and read as the first BTN_POWER: it switched straight
+         * off again, over and over (owner, 2026-11-30). CrossPlay waits
+         * too. Clicks in the first 3s are that one. */
+        if (input.wasPressed(InputManager::BTN_POWER)) {
+            if (millis() - input_started_at < 3000) {
+                Serial.println("power: click at boot ignored (the one that switched it on)");
+            } else if (!power_clicked) {
+                Serial.println("power: button clicked");
+                power_click_at = millis();
+                power_clicked = true;
+            }
+        }
+#endif
         input_stage = 2;
         buttons_service();
         input_stage = 3;
@@ -619,6 +706,7 @@ static void boardTask(void *arg)
     for (;;) {
         console_service();
         ble_service();
+        power_service();
         if (restart_to_menu) {
             Serial.println("GPIO3 held: restarting into the boot menu");
             delay(50);

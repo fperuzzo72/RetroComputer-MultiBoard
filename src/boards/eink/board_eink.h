@@ -20,6 +20,17 @@ void media_begin(void);
 /* 1 and the tap in x,y, or 0 if none came within `wait_ms`. */
 int  board_take_tap(int *x, int *y, unsigned long wait_ms);
 
+/* The power button (EINK_POWER_BUTTON): clicked once, the board is to
+ * switch off. A machine that wants a last picture (the Agenda writes
+ * DESLIGADO in its bottom bar) polls board_power_off_pending(), draws it,
+ * and calls board_power_off(). Nobody answering within 2s, the board puts
+ * up its own "Desligado" and switches off anyway.
+ *
+ * board_power_off(): a full refresh of the canvas as it stands, which
+ * leaves the panel clean, then the power cut. Never returns. */
+int  board_power_off_pending(void);
+void board_power_off(void);
+
 #ifdef __cplusplus
 }
 #endif

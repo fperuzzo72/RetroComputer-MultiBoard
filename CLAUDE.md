@@ -780,6 +780,22 @@ touch right, saves to the card, the five computers unchanged.
   beside its own Agenda in app1): 1:1 on its 960x540 panel, held as its own
   Agenda holds it; both read the same files on the card. Seen right on the
   device by the owner. `tools/agenda_eink` takes EINK=PAPERS3.
+- **One click of the power button switches the Paper Mono off**
+  (2026-11-30, `EINK_POWER_BUTTON`, main.cpp's power section): the click
+  reaches only the M5PM1 PMIC, freeink-sdk's InputManager turns it into
+  BTN_POWER, and m5pm1::requestShutdown() cuts the power, as CrossPlay
+  does. The Agenda first writes DESLIGADO over its bottom bar
+  (board_power_off_pending/board_power_off in board_eink.h), the board
+  does a full refresh, then the cut; the panel keeps that picture. Other
+  machines get a "Desligado" box. Two things that bit: the click that
+  switches it on is still in the PMIC at boot and read as a new one
+  (clicks in the first 3s are ignored), and a time stored as `millis() | 1`
+  wrapped on even milliseconds and put the box up before the Agenda drew
+  (it takes ~380ms). `desligar` on the console does the same. Seen right
+  by the owner. The PaperS3's side button never reaches the firmware.
+- Wi-Fi: the iPhone's hotspot associates in ~130ms but hands out an
+  address after 5-17s; Agenda-PaperS3's connect() waits up to 45s once
+  associated. `wifi scan` and `wifi teste` on the console show it.
 - The Paper Mono's card holds the PaperS3's agenda data, its icloud-estado.txt
   included, so the two devices sync as twins; /config/icloud.txt was sent
   by the owner (never read it).

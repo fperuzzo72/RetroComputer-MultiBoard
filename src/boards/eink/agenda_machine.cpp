@@ -47,6 +47,7 @@
 #include <esp_mac.h>
 #include "ui/app.h"
 #include "ui/canvas.h"
+#include "ui/kit.h"
 
 /* The card, as Agenda-PaperS3's main.cpp has it: folders made as needed, a
  * write to path.tmp renamed over the old file. */
@@ -295,6 +296,23 @@ static void wifi_test(void)
     WiFi.mode(WIFI_OFF);
 }
 
+/* The power button (board_eink.h): DESLIGADO where the bottom bar's
+ * buttons are (Hoje, Compr., the clock, Início), so the panel, which keeps
+ * its picture with no power, says the device is off; the board then cleans
+ * the panel with a full refresh and cuts the power. */
+static void power_off(void)
+{
+    const uint32_t t0 = millis();
+    Serial.println("agenda: switching off");
+    gfx::set_landscape(false);
+    gfx::fill(0, kit::BAR_Y, gfx::W, gfx::H - kit::BAR_Y, false);
+    gfx::fill(0, kit::BAR_Y, gfx::W, 2, true);
+    gfx::text_centered(kit::kAgendaBodyBoldFont, "DESLIGADO", 0, kit::BAR_Y + 2, gfx::W, gfx::H - kit::BAR_Y - 2, true);
+    show(APP_CHANGED);
+    Serial.printf("agenda: DESLIGADO drawn in %lu ms\n", (unsigned long)(millis() - t0));
+    board_power_off();
+}
+
 static void a_run(void)
 {
     WiFi.onEvent(wifi_event);
@@ -346,6 +364,7 @@ static void a_run(void)
             local_now(&today, &now);
             r |= app_tick(today, now);
         }
+        if (board_power_off_pending()) power_off();
         if (want_reload) { want_reload = false; r |= app_reload(); }
         if (want_redraw) { want_redraw = false; r |= APP_CHANGED | APP_CLEAN; }
         if (touched) remember_app();
