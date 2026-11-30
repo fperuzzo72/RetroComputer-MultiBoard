@@ -27,6 +27,7 @@
 #include <SDCardManager.h>
 #include <esp_heap_caps.h>
 #include <time.h>
+#include "mbedtls/platform.h"
 
 #include "machine.h"
 #include "board_eink.h"
@@ -214,8 +215,22 @@ static int run_sync(bool dry)
     return r | APP_CHANGED | APP_CLEAN;
 }
 
+/* TLS in PSRAM. This framework builds mbedTLS to allocate in internal RAM
+ * only (CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC), and the RetroComputer leaves
+ * too little of it: the first SYNC TESTE that reached Wi-Fi failed the
+ * handshake with 21kB internal free, 11kB the largest block (-32512,
+ * "Memory allocation failed", 2026-11-30). The PaperS3's own Agenda had
+ * 138kB there. mbedTLS takes another allocator; internal stays the
+ * fallback. */
+static void *tls_calloc(size_t n, size_t size)
+{
+    void *p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 static void a_run(void)
 {
+    mbedtls_platform_set_calloc_free(tls_calloc, free);
     picture = (uint8_t *)heap_caps_malloc(gfx::STRIDE * gfx::H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!picture || !agenda_view_begin()) {
         Serial.println("agenda: no memory for the picture");

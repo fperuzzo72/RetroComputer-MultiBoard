@@ -768,12 +768,17 @@ touch right, saves to the card, the five computers unchanged.
   ble_keyboard_init): with NimBLE up, 2.3kB of internal RAM were left and
   Sincronizar could not have run; without it 67kB, and small allocations
   go to PSRAM (heap_caps_malloc_extmem_enable(16)).
-- **Sincronizar not yet verified**: `SYNC TESTE` on the console reached
-  Wi-Fi and failed there (the only network in CrossPlay's
-  /.crosspoint/wifi.json was out of reach). After Wi-Fi the largest
-  internal block was 16kB; whether TLS fits is still to be measured.
-  The card holds the PaperS3's agenda data, its icloud-estado.txt
-  included, and /config/icloud.txt (sent by the owner; never read it).
+- **TLS in PSRAM** (mbedtls_platform_set_calloc_free in agenda_machine.cpp):
+  this framework builds mbedTLS internal-only, and the handshake failed
+  with 21kB internal free, 11kB the largest block (-32512). With it,
+  **Sincronizar ran on the device 2026-11-30**, first `SYNC TESTE` and then
+  a real one with the owner's OK (over his iPhone's hotspot: 4 calendars,
+  227 events, 2 deletes in iCloud, 60s; internal free stayed ~21kB).
+- Each Wi-Fi start leaves ~18kB of internal RAM behind (64kB free before
+  the first, ~46kB after); later runs lose no more.
+- The card holds the PaperS3's agenda data, its icloud-estado.txt
+  included, so the two devices sync as twins; /config/icloud.txt was sent
+  by the owner (never read it).
 
 ## The Paper Mono: MSX, Spectrum and Macintosh (2026-09-28 night)
 
