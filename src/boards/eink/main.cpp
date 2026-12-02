@@ -661,7 +661,10 @@ static void console_command(const char *line)
 
 static void console_service(void)
 {
-    static char buf[64];
+    /* 256, not 64: a path on the card is long ("put /books/Biografias e
+     * memórias/The Diary of Samuel Pepys - Samuel Pepys.epub 2762158"), and
+     * a line cut at 64 came out as "?" (2026-12-02). */
+    static char buf[256];
     static int len;
     while (Serial.available()) {
         int c = Serial.read();

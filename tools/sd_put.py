@@ -33,8 +33,9 @@ def main():
     t0 = time.time()
     for path in a.files:
         data = open(path, "rb").read()
-        name = os.path.basename(path).replace(" ", "|")
-        s.write(("put %s%s %d\n" % (a.dest, name, len(data))).encode())
+        # spaces travel as '|', in the folder too ("Biografias e memórias")
+        dest = (a.dest + os.path.basename(path)).replace(" ", "|")
+        s.write(("put %s %d\n" % (dest, len(data))).encode())
         reply = b""
         deadline = time.time() + 5
         while b"ready" not in reply and b"error" not in reply and time.time() < deadline:
