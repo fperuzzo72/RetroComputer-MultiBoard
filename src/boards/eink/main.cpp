@@ -356,6 +356,7 @@ static void touch_service(void)
  *              it, so the screen can be checked with nobody looking
  *   o          open the selector (MSX, Spectrum), as a tap would
  *   desligar   as one click of the power button: switch the board off
+ *   get /P [O L] a file (or L bytes from O) from the card, in hex (tools/sd_get.py)
  *   anything else goes to the machine's own debug_command
  */
 
@@ -493,6 +494,49 @@ static void sd_put(const char *args)
     Serial.printf("ok %lu %08lx\n", got, (unsigned long)crc);
 }
 
+/* `get <path> [offset length]`: the file (or that part of it) back from
+ * the card, as hex (other output on the line cannot be told from binary):
+ * "data <file size> <offset> <length>", lines of 64 bytes in hex, "end
+ * <crc32 of the part>". tools/sd_get.py asks for 4kB at a time and asks
+ * again for a part that came wrong: the whole file in one go lost ~15% of
+ * its lines on the way to the Mac (USB, 2026-12-01). Spaces as '|', as for
+ * put. Not while the Mac reads the card. */
+static void sd_get(const char *arg)
+{
+    char path[160];
+    unsigned long offset = 0, length = 0;
+    const int got = sscanf(arg, "%159s %lu %lu", path, &offset, &length);
+    if (got < 1) { Serial.println("error: get /path [offset length]"); return; }
+    for (char *c = path; *c; c++) if (*c == '|') *c = ' ';
+    FsFile f = SDCardManager::getInstance().open(path, O_RDONLY);
+    if (!f) { Serial.printf("error: cannot open %s\n", path); return; }
+    static const char hex[] = "0123456789abcdef";
+    const unsigned long size = f.fileSize();
+    if (offset > size) offset = size;
+    if (got < 3 || offset + length > size) length = size - offset;
+    f.seekSet(offset);
+    Serial.printf("data %lu %lu %lu\n", size, offset, length);
+    uint8_t buf[64];
+    char line[2 * sizeof buf + 1];
+    uint32_t crc = 0;
+    unsigned long done = 0;
+    while (done < length) {
+        const int want = length - done < sizeof buf ? (int)(length - done) : (int)sizeof buf;
+        const int n = f.read(buf, want);
+        if (n <= 0) break;
+        for (int i = 0; i < n; i++) {
+            line[2 * i] = hex[buf[i] >> 4];
+            line[2 * i + 1] = hex[buf[i] & 15];
+        }
+        line[2 * n] = 0;
+        Serial.println(line);
+        crc = esp_rom_crc32_le(crc, buf, n);
+        done += n;
+    }
+    f.close();
+    Serial.printf("end %08lx\n", (unsigned long)crc);
+}
+
 static void console_command(const char *line)
 {
     int a, b;
@@ -585,6 +629,8 @@ static void console_command(const char *line)
         clock_command(line + 3, i2c_lock);
     } else if (!strncmp(line, "put ", 4)) {
         sd_put(line + 4);
+    } else if (!strncmp(line, "get /", 5)) {
+        sd_get(line + 4);
     } else if (!strncmp(line, "rm /", 4)) {
         /* a file off the card; spaces travel as '|', as for put */
         char path[160];
