@@ -58,6 +58,7 @@
 #include "audio.h"
 #include "ota_slots.h"
 #include "clock.h"
+#include "frontlight.h"
 #if EINK_BOARD_PAPERS3
 #include <BoardPaperS3.h>
 #endif
@@ -188,6 +189,7 @@ extern "C" void board_power_off(void)
 static void power_off_now(void)
 {
     Serial.println("power: switching off");
+    frontlight_off();
     panel_request_full();
     panel_service();
 #if EINK_POWER_BUTTON
@@ -828,6 +830,7 @@ void setup()
     input_begin();
     clock_begin();      /* same I2C bus as touch: before the input task reads it */
     media_begin();
+    frontlight_begin();   /* CrossPlay's level, from the card; before the input task's I2C */
     tap_queue = xQueueCreate(8, sizeof(Tap));
 
     /* Input above the board task, so a refresh never delays a sample. */

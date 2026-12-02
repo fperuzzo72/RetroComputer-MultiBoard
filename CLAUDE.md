@@ -793,6 +793,15 @@ touch right, saves to the card, the five computers unchanged.
   wrapped on even milliseconds and put the box up before the Agenda drew
   (it takes ~380ms). `desligar` on the console does the same. Seen right
   by the owner. The PaperS3's side button never reaches the firmware.
+- **The Paper Mono's frontlight at CrossPlay's level** (2026-12-02,
+  `frontlight.cpp`): at boot the RetroComputer reads `frontlightOn` and
+  `frontlightBrightness` (0-100) from CrossPlay's /.crosspoint/settings.json
+  on the card and sets the same percentage through freeink-sdk's
+  FrontlightManager, as CrossPlay's HalFrontlight does; off before the power
+  cut. The owner's choice: no buttons for the light, it is set in CrossPlay.
+  FrontlightManager wants a `Logging.h` from the firmware (CrossPlay has its
+  own): src/boards/eink/Logging.h maps its LOG_* onto Serial. Seen lit by
+  the owner (20%).
 - Wi-Fi: the iPhone's hotspot associates in ~130ms but hands out an
   address after 5-17s; Agenda-PaperS3's connect() waits up to 45s once
   associated. `wifi scan` and `wifi teste` on the console show it.
