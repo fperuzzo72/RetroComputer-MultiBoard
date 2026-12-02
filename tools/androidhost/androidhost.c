@@ -3,6 +3,7 @@
  * picture written out as a colour PNG instead of posted to a Surface.
  *
  *   androidhost <storage-dir> <seconds> <out.png> [text to type]
+ *   RETRO_CARD=<card folder> RETRO_TAPS="x,y ..." androidhost ...  (the Agenda)
  *
  * The storage dir holds what the machines remember (the chosen machine
  * and entry, as files), as the app's own files directory does on the
@@ -82,9 +83,27 @@ int main(int argc, char **argv)
     usleep((useconds_t)(secs / 2 * 1e6));
     if (argc > 4) for (const char *c = argv[4]; *c; c++) type_char(*c);
     usleep((useconds_t)(secs / 2 * 1e6));
-    static uint16_t px[400 * 640];
+    static uint16_t px[960 * 1024];   /* retro_board.c's largest */
     int w, h;
     uint16_t border;
+    /* RETRO_TAPS="x,y x,y ...": taps in the machine's pixels, for a machine
+     * that takes them (the Agenda), each followed by a second and a
+     * picture, <out>-1.png, <out>-2.png... */
+    const char *taps = getenv("RETRO_TAPS");
+    for (int n = 1; taps && *taps; n++) {
+        int x, y, used = 0;
+        if (sscanf(taps, " %d,%d%n", &x, &y, &used) != 2) break;
+        taps += used;
+        retro_board_touch(1, x, y, 1.0f, 0);
+        usleep(80000);
+        retro_board_touch(0, x, y, 1.0f, 80);
+        usleep(1200000);
+        char name[512];
+        snprintf(name, sizeof name, "%.*s-%d.png", (int)(strlen(argv[3]) - 4), argv[3], n);
+        retro_board_picture(px, &w, &h, &border);
+        png(name, px, w, h);
+        printf("tap %d,%d: %s\n", x, y, name);
+    }
     const uint32_t seq = retro_board_picture(px, &w, &h, &border);
     png(argv[3], px, w, h);
     printf("picture %dx%d, border %04X, sequence %u: %s\n", w, h, border, seq, argv[3]);

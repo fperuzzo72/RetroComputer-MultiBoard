@@ -796,6 +796,22 @@ touch right, saves to the card, the five computers unchanged.
 - Wi-Fi: the iPhone's hotspot associates in ~130ms but hands out an
   address after 5-17s; Agenda-PaperS3's connect() waits up to 45s once
   associated. `wifi scan` and `wifi teste` on the console show it.
+- **On Android too** (2026-12-02, `src/boards/android/agenda_android.cpp`,
+  first in machine_list): the HiBreak and the Mini C, seen and synced by
+  the owner on both ("excelente"). Held upright (display_set_portrait),
+  filling the panel at any scale, nearest pixel (display_set_fit:
+  1.53x on the HiBreak, ~1.95x on the Mini C), white bands; taps where the
+  finger is through retro_board_tap_hook. Data under the card folder
+  (/sdcard/RetroComputer/agenda...). Sincronizar's HTTPS is Kotlin's
+  RetroNative.httpRequest, a TLS socket with HTTP/1.1 by hand, because
+  HttpURLConnection refuses PROPFIND and REPORT; the system's certificates
+  and Wi-Fi. `agenda/sync-teste` on the card makes it a dry run, as on the
+  Kindle. Android only in CMake (the Linux board lacks fit and taps);
+  tools/androidhost builds it and takes RETRO_CARD and RETRO_TAPS. The APK
+  now needs INTERNET. Installing it over the October builds failed on the
+  signature: both devices were uninstalled (app settings lost, the card
+  folder kept), MANAGE_EXTERNAL_STORAGE granted again by appops, the
+  chosen machine set by `run-as ... files/cyd.machinename`.
 - The Paper Mono's card holds the PaperS3's agenda data, its icloud-estado.txt
   included, so the two devices sync as twins; /config/icloud.txt was sent
   by the owner (never read it).

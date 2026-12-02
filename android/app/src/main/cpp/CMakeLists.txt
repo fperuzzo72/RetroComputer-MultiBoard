@@ -109,6 +109,20 @@ if(EXISTS ${ROOT}/src/spectrum/spectrum_tape_data.c)
   target_compile_definitions(retro PRIVATE HAVE_SPECTRUM_TAPES)
 endif()
 
+# The owner's Agenda apps (Agenda-PaperS3, checked out beside this repo as
+# on the e-ink boards' lib/agenda): its screens, data and iCloud sync, with
+# this board's side in src/boards/android/agenda_android.cpp. Android only:
+# it needs the panel held upright, filled at any scale, and taps where the
+# finger is, which the Linux board does not do.
+get_filename_component(AGENDA ${ROOT}/../Agenda-PaperS3/src ABSOLUTE)
+if(ANDROID AND EXISTS ${AGENDA}/ui/app.cpp)
+  file(GLOB AGENDA_SRC ${AGENDA}/model/*.cpp ${AGENDA}/store/*.cpp ${AGENDA}/ui/*.cpp ${AGENDA}/sync/*.cpp)
+  target_sources(retro PRIVATE ${AGENDA_SRC} ${BOARD}/agenda_android.cpp)
+  target_include_directories(retro PRIVATE ${AGENDA} ${ROOT}/freeink-sdk/libs/ui/FreeInkUI/include)
+  target_compile_definitions(retro PRIVATE HAVE_MACHINE_AGENDA "AGENDA_EXIT_LABEL=\"Menu\"")
+  message(STATUS "Agenda: built in from ${AGENDA}")
+endif()
+
 # The Commodore 64: retroelec's T-HMI-C64 (lib/c64, GPLv3) on its Linux
 # platform (pthreads), with src/c64's drivers, as tools/c64host builds it.
 # A library of its own so that lib/c64's include path (Config.h, VIC.h,

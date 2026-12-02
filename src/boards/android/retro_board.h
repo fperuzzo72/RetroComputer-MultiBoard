@@ -5,6 +5,7 @@
  * HID reports the machines take, and runs the selector. The platform side
  * (android_jni.cpp on the device, tools/androidhost on the Mac) presents
  * the picture and supplies the menu. */
+#include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -37,6 +38,27 @@ void retro_board_mouse(int dx, int dy, int buttons);
 /* Whether the running machine's picture is shown at 4:3 whatever its size
  * (display_set_four3), rather than with square pixels. */
 int  retro_board_four3(void);
+/* Whether it fills the panel at any scale, not only a whole one
+ * (display_set_fit): the Agenda's 540x960 on the HiBreak's 824x1648. */
+int  retro_board_fit(void);
+/* Whether it wants the device held upright (the Agenda); the others are
+ * shown in landscape. */
+int  retro_board_portrait(void);
+
+/* A machine that takes the panel as taps where the finger is (the Agenda),
+ * neither a trackpad nor "a tap opens the selector": it sets this, and
+ * retro_board_touch() hands it every finger down and up, in its own
+ * pixels. */
+extern void (*retro_board_tap_hook)(int down, int x, int y);
+int  retro_board_has_taps(void);
+
+/* HTTPS for a machine that goes online (the Agenda's Sincronizar), done by
+ * the platform (android_jni.cpp: a TLS socket in Kotlin, with the system's
+ * certificates and network). Returns the status, or < 0 with no answer;
+ * *resp is malloc'ed (the caller frees it). NULL where there is none. */
+extern int (*retro_board_http)(const char *method, const char *url, const char *depth, const char *type,
+                               const char *user, const char *password, const char *body, size_t body_len,
+                               char **resp, size_t *resp_len);
 
 /* The selector: the platform is asked to show its menu by this hook... */
 extern void (*retro_board_menu_hook)(void);

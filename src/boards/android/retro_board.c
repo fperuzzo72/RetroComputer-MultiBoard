@@ -32,10 +32,11 @@
 #include "ble_keyboard.h"
 
 /* Big enough for the largest picture any machine hands over: the PC 386's
- * SVGA, up to 1024x768 (Windows 3.11 at 800x600). The PC's text screen is
- * 640x400, the 8-bit machines use 216 rows of up to 320. */
+ * SVGA, up to 1024x768 (Windows 3.11 at 800x600), and the Agenda's 540x960
+ * upright. The PC's text screen is 640x400, the 8-bit machines use 216
+ * rows of up to 320. */
 #define PIC_W 1024
-#define PIC_H 768
+#define PIC_H 960
 
 /* --- the picture ----------------------------------------------------------- */
 
@@ -184,9 +185,18 @@ uint32_t retro_board_picture(uint16_t *out, int *w, int *h, uint16_t *border)
     return seq;
 }
 
-static volatile int four3;
+static volatile int four3, fit, portrait;
 void display_set_four3(int on) { four3 = on; }
 int retro_board_four3(void) { return four3; }
+void display_set_fit(int on) { fit = on; }
+int retro_board_fit(void) { return fit; }
+void display_set_portrait(int on) { portrait = on; }
+int retro_board_portrait(void) { return portrait; }
+
+void (*retro_board_tap_hook)(int down, int x, int y);
+int retro_board_has_taps(void) { return retro_board_tap_hook != NULL; }
+int (*retro_board_http)(const char *, const char *, const char *, const char *, const char *, const char *,
+                        const char *, size_t, char **, size_t *);
 
 unsigned long display_full_repaints(void) { return full_repaints; }
 void display_service(void) {}
@@ -256,6 +266,12 @@ int retro_board_has_pointer(void) { return machine && machine->pointer; }
 
 void retro_board_touch(int touching, int mx, int my, float scale, unsigned long now_ms)
 {
+    if (retro_board_tap_hook) {
+        static int was;
+        if (touching != was) retro_board_tap_hook(touching, mx, my);
+        was = touching;
+        return;
+    }
     if (!retro_board_has_pointer()) return;
     if (!tp_ready) {
         trackpad_init(&tp, pic_w, pic_h, scale);

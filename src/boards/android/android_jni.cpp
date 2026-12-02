@@ -92,6 +92,49 @@ static void call_static(const char *name)
 }
 
 static void menu_hook() { call_static("onMenu"); }
+
+/* HTTPS for the Agenda's Sincronizar (retro_board_http): Kotlin's
+ * RetroNative.httpRequest, on this thread. Its answer is the status in 4
+ * bytes, big-endian, then the body; null when nothing came back. */
+static int http_hook(const char *method, const char *url, const char *depth, const char *type, const char *user,
+                     const char *password, const char *body, size_t body_len, char **resp, size_t *resp_len)
+{
+    *resp = nullptr;
+    *resp_len = 0;
+    JNIEnv *env = nullptr;
+    bool attached = false;
+    if (g_vm->GetEnv((void **)&env, JNI_VERSION_1_6) != JNI_OK) {
+        if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return -1;
+        attached = true;
+    }
+    int status = -1;
+    jmethodID m = env->GetStaticMethodID(g_native, "httpRequest",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[B)[B");
+    if (m) {
+        jstring jm = env->NewStringUTF(method), ju = env->NewStringUTF(url), jd = env->NewStringUTF(depth),
+                jt = env->NewStringUTF(type), jus = env->NewStringUTF(user), jp = env->NewStringUTF(password);
+        jbyteArray jb = env->NewByteArray((jsize)body_len);
+        if (body_len) env->SetByteArrayRegion(jb, 0, (jsize)body_len, (const jbyte *)body);
+        jbyteArray out = (jbyteArray)env->CallStaticObjectMethod(g_native, m, jm, ju, jd, jt, jus, jp, jb);
+        if (env->ExceptionCheck()) { env->ExceptionDescribe(); env->ExceptionClear(); out = nullptr; }
+        if (out) {
+            const jsize n = env->GetArrayLength(out);
+            if (n >= 4) {
+                jbyte hdr[4];
+                env->GetByteArrayRegion(out, 0, 4, hdr);
+                status = ((uint8_t)hdr[0] << 24) | ((uint8_t)hdr[1] << 16) | ((uint8_t)hdr[2] << 8) | (uint8_t)hdr[3];
+                *resp_len = (size_t)(n - 4);
+                *resp = (char *)malloc(*resp_len + 1);
+                if (*resp_len) env->GetByteArrayRegion(out, 4, n - 4, (jbyte *)*resp);
+            }
+            env->DeleteLocalRef(out);
+        }
+        env->DeleteLocalRef(jm); env->DeleteLocalRef(ju); env->DeleteLocalRef(jd);
+        env->DeleteLocalRef(jt); env->DeleteLocalRef(jus); env->DeleteLocalRef(jp); env->DeleteLocalRef(jb);
+    }
+    if (attached) g_vm->DetachCurrentThread();
+    return status;
+}
 static void restart_hook() { call_static("onRestart"); }
 
 /* --- the picture ------------------------------------------------------------ */
@@ -113,12 +156,44 @@ static uint32_t rgbx(uint16_t c)
  * 4:3 whatever its mode (the PC 386: 320x200, 640x400 and 720x400 all
  * filled a 4:3 tube), a whole scale across and as many rows down as 4:3
  * takes: on the Mini C's 1872x1404, 320x200 is 5x across and 6x down. */
+/* Filling the panel at any scale, for a picture drawn for another one (the
+ * Agenda's 540x960 on the HiBreak's 824x1648, 1.53x): nearest pixel. */
+static void present_fit(const uint16_t *pic, int w, int h, uint16_t border, ANativeWindow_Buffer &buf)
+{
+    const int W = buf.width, H = buf.height;
+    const float s = (float)W / w < (float)H / h ? (float)W / w : (float)H / h;
+    const int out_w = (int)(w * s), out_h = (int)(h * s);
+    const int x0 = (W - out_w) / 2, y0 = (H - out_h) / 2;
+    view_x0 = x0;
+    view_y0 = y0;
+    view_sx = s;
+    view_sy = s;
+    const uint32_t bc = rgbx(border);
+    uint32_t *px = static_cast<uint32_t *>(buf.bits);
+    static int cols[4096];
+    for (int x = 0; x < out_w && x < 4096; x++) cols[x] = x * w / out_w;
+    for (int y = 0; y < H; y++) {
+        uint32_t *row = px + (size_t)y * buf.stride;
+        if (y < y0 || y >= y0 + out_h) { for (int x = 0; x < W; x++) row[x] = bc; continue; }
+        const uint16_t *src = pic + (size_t)((y - y0) * h / out_h) * w;
+        int x = 0;
+        for (; x < x0; x++) row[x] = bc;
+        for (int i = 0; i < out_w && x < W; i++) row[x++] = rgbx(src[cols[i]]);
+        for (; x < W; x++) row[x] = bc;
+    }
+}
+
 static void present(const uint16_t *pic, int w, int h, uint16_t border, bool four3)
 {
     std::lock_guard<std::mutex> lock(win_lock);
     if (!win) return;
     ANativeWindow_Buffer buf;
     if (ANativeWindow_lock(win, &buf, nullptr) != 0) return;
+    if (retro_board_fit()) {
+        present_fit(pic, w, h, border, buf);
+        ANativeWindow_unlockAndPost(win);
+        return;
+    }
     const int W = buf.width, H = buf.height;
     int k, out_h;
     if (four3) {
@@ -160,7 +235,7 @@ static void present(const uint16_t *pic, int w, int h, uint16_t border, bool fou
 
 static void *present_loop(void *)
 {
-    static uint16_t pic[768 * 1024];   /* retro_board.c's largest, the PC 386's SVGA */
+    static uint16_t pic[960 * 1024];   /* retro_board.c's largest: the PC 386's SVGA, the Agenda upright */
     uint32_t shown = 0;
     for (;;) {
         int w, h;
@@ -277,6 +352,7 @@ extern "C" JNIEXPORT void JNICALL FN(nativeStart)(JNIEnv *env, jclass, jstring d
     env->ReleaseStringUTFChars(card, c);
     retro_board_menu_hook = menu_hook;
     retro_board_restart_hook = restart_hook;
+    retro_board_http = http_hook;
     retro_board_start();
     pthread_t t;
     pthread_create(&t, nullptr, present_loop, nullptr);
@@ -308,6 +384,16 @@ extern "C" JNIEXPORT jboolean JNICALL FN(nativeKey)(JNIEnv *, jclass, jint keyco
 extern "C" JNIEXPORT jboolean JNICALL FN(nativeHasPointer)(JNIEnv *, jclass)
 {
     return retro_board_has_pointer() ? JNI_TRUE : JNI_FALSE;
+}
+
+/* The Agenda: taps where the finger is, and held upright. */
+extern "C" JNIEXPORT jboolean JNICALL FN(nativeHasTaps)(JNIEnv *, jclass)
+{
+    return retro_board_has_taps() ? JNI_TRUE : JNI_FALSE;
+}
+extern "C" JNIEXPORT jboolean JNICALL FN(nativePortrait)(JNIEnv *, jclass)
+{
+    return retro_board_portrait() ? JNI_TRUE : JNI_FALSE;
 }
 
 /* A finger, in the Surface's pixels, made the machine's own. */

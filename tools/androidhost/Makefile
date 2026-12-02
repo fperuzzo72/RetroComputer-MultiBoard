@@ -7,7 +7,7 @@ MSX_CORE = $(FMSX)/fMSX/MSX.c $(FMSX)/fMSX/V9938.c $(FMSX)/fMSX/I8251.c $(FMSX)/
            $(FMSX)/EMULib/WD1793.c $(FMSX)/EMULib/FDIDisk.c $(FMSX)/EMULib/Floppy.c $(FMSX)/EMULib/Hunt.c \
            $(FMSX)/EMULib/IPS.c $(FMSX)/EMULib/MCF.c $(FMSX)/EMULib/SHA1.c $(FMSX)/EMULib/Sound.c \
            $(FMSX)/video/video_glue.c $(ROOT)/lib/z80/Z80.c
-BOARD_SRC = $(BOARD)/retro_board.c $(BOARD)/nvs_file.c $(BOARD)/audio_none.c $(BOARD)/beeper.c $(BOARD)/card_catalogue.c
+BOARD_SRC = $(ROOT)/src/boards/eink/trackpad.c $(BOARD)/retro_board.c $(BOARD)/nvs_file.c $(BOARD)/audio_none.c $(BOARD)/beeper.c $(BOARD)/card_catalogue.c
 SPEC = $(ROOT)/src/spectrum
 SPEC_SRC = $(filter-out $(SPEC)/spectrum_help.cpp,$(wildcard $(SPEC)/*.c))
 # The PC: lib/pc8086 and src/pc, the font if tools/make_pc_font.py made it.
@@ -24,8 +24,19 @@ CFLAGS = -O2 -w -pthread -DRETRO_BOARD_ANDROID -I$(BOARD)/shim -I$(BOARD) -I$(RO
          -DHAVE_MACHINE_MSX -DHAVE_MACHINE_SPECTRUM -DHAVE_SPECTRUM_ROM -DHAVE_SPECTRUM_SNAPS -I$(SPEC) -DBPS16 -DLSB_FIRST -DESP32 -DFMSX -DHAVE_LOCAL_BIOS -DHAVE_LOCAL_CART \
          -I$(ROOT)/src/msx -I$(FMSX)/fMSX -I$(FMSX)/EMULib -I$(FMSX)/video
 
+# The Agenda, from Agenda-PaperS3 beside this repo, when it is there.
+AGENDA = $(abspath $(ROOT)/../Agenda-PaperS3/src)
+ifneq ($(wildcard $(AGENDA)/ui/app.cpp),)
+AGENDA_CXX = $(wildcard $(AGENDA)/model/*.cpp $(AGENDA)/store/*.cpp $(AGENDA)/ui/*.cpp $(AGENDA)/sync/*.cpp) \
+             $(abspath $(BOARD)/agenda_android.cpp)
+PC_FLAGS += -DHAVE_MACHINE_AGENDA
+endif
+
 androidhost: androidhost.c $(BOARD_SRC) $(wildcard $(BOARD)/*.h $(BOARD)/shim/*.h)
 	rm -rf obj && mkdir -p obj
+	$(if $(AGENDA_CXX),cd obj && $(CXX) -std=c++17 -O2 -w '-DAGENDA_EXIT_LABEL="Menu"' -I$(AGENDA) \
+	    -I$(abspath $(ROOT)/freeink-sdk/libs/ui/FreeInkUI/include) -I$(abspath $(BOARD)/shim) -I$(abspath $(BOARD)) \
+	    -I$(abspath $(ROOT)/src) -c $(AGENDA_CXX))
 	cd obj && $(CXX) -std=c++17 -O2 -w -I../$(BOARD)/shim -I../$(BOARD) -I../$(ROOT)/src -I../$(PC) $(PC_FLAGS) \
 	    -c $(addprefix ../,$(PC_CXX))
 	cd obj && $(CXX) -std=c++17 -O2 -w -DPLATFORM_LINUX -DBOARD_RETRO -DRETRO_BOARD_ANDROID -DHAVE_C64_ROMS \

@@ -33,6 +33,10 @@ void display_write_rgb565(const uint16_t *px, int w, int h);
 /* Android board only: show the picture at 4:3 whatever its size, as a PC
  * monitor did, instead of with square pixels. */
 void display_set_four3(int on);
+/* Android board only: fill the panel at any scale, not only a whole one
+ * (the Agenda), and want the device upright. */
+void display_set_fit(int on);
+void display_set_portrait(int on);
 unsigned long display_full_repaints(void);
 void display_service(void);
 int  display_take_repaint(void);

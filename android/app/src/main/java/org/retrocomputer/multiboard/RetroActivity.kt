@@ -88,7 +88,15 @@ class RetroActivity : Activity(), SurfaceHolder.Callback {
     // NVS lives in the app's own files: which computer and which game were
     // chosen last, the MSX's 50/60Hz, and so on. The card is a folder.
     RetroNative.nativeStart(filesDir.absolutePath, cardFolder().absolutePath)
+    requestedOrientation = machineOrientation()
   }
+
+  // Landscape for the computers; upright for a machine that asks for it
+  // (the Agenda, drawn for a device held upright). Known once nativeStart
+  // has chosen the machine.
+  private fun machineOrientation(): Int =
+    if (RetroNative.nativePortrait()) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
   /**
    * The folder that plays the boards' SD card: pc/ for the PC's disk
@@ -126,7 +134,7 @@ class RetroActivity : Activity(), SurfaceHolder.Callback {
 
   override fun onResume() {
     super.onResume()
-    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    requestedOrientation = machineOrientation()
     hideSystemBars()
   }
 
@@ -218,6 +226,16 @@ class RetroActivity : Activity(), SurfaceHolder.Callback {
   // others a tap anywhere opens the selector, as on the boards.
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (menuOpen) return true
+    // A machine that takes taps where the finger is (the Agenda): down and
+    // up, each where it happened; it acts on the lift, as on the boards.
+    if (RetroNative.nativeHasTaps()) {
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> RetroNative.nativeTouch(true, event.x, event.y, event.eventTime)
+        MotionEvent.ACTION_UP -> RetroNative.nativeTouch(false, event.x, event.y, event.eventTime)
+        MotionEvent.ACTION_CANCEL -> RetroNative.nativeTouch(false, -1f, -1f, event.eventTime)
+      }
+      return true
+    }
     if (RetroNative.nativeHasPointer()) {
       val touching = when (event.actionMasked) {
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
