@@ -86,8 +86,10 @@ else:
                  + ["-std=gnu++17", "-fexceptions"])
     core.Append(CCFLAGS=["-U__INT32_TYPE__", "-D__INT32_TYPE__=int",
                          "-U__UINT32_TYPE__", "-D__UINT32_TYPE__=unsigned int",
-                         "-include", os.path.join(ROOT, "src", "palm", "palm_int.h"), "-w", "-O2"],
-                CPPDEFINES=["PALM_HEAP_TABLES", ("EMULATION_LEVEL", "EMULATION_UNIX"), "NDEBUG"])
+                         "-include", os.path.join(ROOT, "src", "palm", "palm_int.h"), "-w", os.environ.get("PALM_OPT", "-O2")],
+                CPPDEFINES=["PALM_HEAP_TABLES", ("PALM_CYCLE_BATCH", 64), ("EMULATION_LEVEL", "EMULATION_UNIX"), "NDEBUG"])
+    # C only: the UAE opcode handlers are C (cpuemu.c)
+    core.Append(CFLAGS=["-include", os.path.join(env.subst("$BUILD_DIR"), "palmgen", "palm_hot_ops.h")])  # noqa: F821
     lib = core.BuildLibrary(os.path.join("$BUILD_DIR", "cloudpilot"), SRC,
                             src_filter=["-<*>"] + ["+<%s>" % f for f in c + cxx])
 

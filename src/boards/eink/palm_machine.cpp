@@ -71,6 +71,28 @@ static QueueHandle_t pen_queue;
 typedef struct { int16_t x, y; int8_t down; } PenSample;
 
 static uint8_t *lcd;   /* PALM_LCD_W x PALM_LCD_H levels, in PSRAM: internal RAM is short */
+static uint8_t *shown; /* what the panel was last given, the same way */
+
+/* The text caret blinking is two LCD columns 11 tall going black and white
+ * twice a second; on this panel every change is a whole refresh, so the
+ * screen flashed with it (the owner, 2026-12-03). A change that is only
+ * that is not drawn, as the Mac's panel.cpp does with TeachText's caret;
+ * a typed letter is wider and goes out at once, caret and all. */
+static bool caret_only(int first, int last)
+{
+    int c0 = PALM_LCD_W, c1 = -1, n = 0, y0 = -1, y1 = -1;
+    for (int y = first; y <= last; y++)
+        for (int x = 0; x < PALM_LCD_W; x++) {
+            const int i = y * PALM_LCD_W + x;
+            if ((lcd[i] >= 2) == (shown[i] >= 2)) continue;
+            if (x < c0) c0 = x;
+            if (x > c1) c1 = x;
+            if (y0 < 0) y0 = y;
+            y1 = y;
+            if (++n > 32 || c1 - c0 > 1) return false;
+        }
+    return n > 0 && y1 - y0 < 16;   /* 2 columns, 11 rows in Memo Pad (palmhost) */
+}
 
 /* --- drawing, in the portrait frame ------------------------------------ */
 
@@ -138,8 +160,10 @@ static void draw_static(uint8_t *c)
             if (SILK_GRAY[y * SILK_W + x] < 128) px(c, x, SILK_Y + y, 1);
     for (int i = 0; i < NBUTTONS; i++) {
         const int x = i * BTN_W, cx = x + BTN_W / 2, cy = BAR_Y + (PH - BAR_Y) / 2;
-        frame_rect(c, x + 6, BAR_Y + 20, BTN_W - 12, PH - BAR_Y - 40, 3);
         const int ic = kButtons[i].icon;
+        /* a frame for the rocker only: the icons are their own buttons
+         * (the owner's choice, 2026-12-03) */
+        if (ic < 0 || !icons || !icons[ic].w) frame_rect(c, x + 6, BAR_Y + 20, BTN_W - 12, PH - BAR_Y - 40, 3);
         if (ic < 0) {
             arrow(c, cx, cy, kButtons[i].button == PALM_BTN_UP);
         } else if (icons && icons[ic].w) {
@@ -329,7 +353,49 @@ static bool restore_session(void)
 static uint64_t stat_emu, stat_busy_us, stat_t0, stat_cpu_us, stat_cpu_emu;   /* stat_emu: emulated microseconds */
 static uint64_t boot_us, boot_ui_us;
 static double boot_ui_emu;
-static volatile bool want_save, want_stats;
+static volatile bool want_save, want_stats, want_bench;
+
+/* `palm bench`: a fixed workload to time the CPU by. The hardware buttons
+ * in turn (Date Book, Address, To Do, Memo, Date Book), 3s apart, and the
+ * speed of the instructions run meanwhile: opening an app is drawing and
+ * database work, what the owner waits for. */
+static const int kBenchButtons[] = {PALM_BTN_APP1, PALM_BTN_APP2, PALM_BTN_APP3, PALM_BTN_APP4, PALM_BTN_APP1};
+#define BENCH_STEPS 5
+static int bench_step = -1;
+static uint32_t bench_next_ms;
+static uint64_t bench_cpu_us, bench_cpu_emu, bench_t0;
+
+static void bench_service(void)
+{
+    if (want_bench) {
+        want_bench = false;
+        bench_step = 0;
+        bench_next_ms = millis();
+        bench_cpu_us = bench_cpu_emu = 0;
+        bench_t0 = esp_timer_get_time();
+#ifdef PALM_PROFILE
+        char prof[200];
+        palm_profile(prof, sizeof prof);   /* start the profile afresh */
+#endif
+    }
+    if (bench_step < 0 || (int32_t)(millis() - bench_next_ms) < 0) return;
+    if (bench_step < 2 * BENCH_STEPS) {
+        const int b = kBenchButtons[bench_step / 2];
+        palm_button(b, (bench_step & 1) == 0);
+        bench_next_ms = millis() + ((bench_step & 1) ? 3000 : 200);
+        bench_step++;
+        return;
+    }
+    Serial.printf("palm: bench: %.3fs of Palm instructions in %.3fs: %.1f%% of a Palm V (%.1fs wall)\n",
+                  bench_cpu_emu / 1e6, bench_cpu_us / 1e6, bench_cpu_us ? 100.0 * bench_cpu_emu / bench_cpu_us : 0,
+                  (esp_timer_get_time() - bench_t0) / 1e6);
+#ifdef PALM_PROFILE
+    char prof[200];
+    palm_profile(prof, sizeof prof);
+    Serial.printf("palm: bench: %s\n", prof);
+#endif
+    bench_step = -1;
+}
 static uint64_t total_emu;   /* emulated microseconds */
 
 static void stats_line(void)
@@ -346,9 +412,11 @@ static void stats_line(void)
                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     stat_emu = stat_busy_us = stat_cpu_us = stat_cpu_emu = 0;
 #ifdef PALM_PROFILE
+    if (bench_step < 0) {   /* a bench keeps its own profile */
     char prof[200];
     palm_profile(prof, sizeof prof);
     Serial.printf("palm: %s\n", prof);
+    }
 #endif
     stat_t0 = now;
 }
@@ -379,6 +447,7 @@ static void p_run(void)
      * or Wi-Fi here needs the internal RAM. */
     heap_caps_malloc_extmem_enable(PALM_EXTMEM_FROM);
     lcd = (uint8_t *)heap_caps_calloc(PALM_LCD_W * PALM_LCD_H, 1, MALLOC_CAP_SPIRAM);
+    shown = (uint8_t *)heap_caps_calloc(PALM_LCD_W * PALM_LCD_H, 1, MALLOC_CAP_SPIRAM);
     unsigned char *rom;
     unsigned long size;
     Serial.printf("palm: before boot internal %u, PSRAM %u (largest %u)\n", heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -432,8 +501,10 @@ static void p_run(void)
                 /* a slice that came back with no more than it asked for
                  * was all instructions, no idle skipped: the CPU's speed */
                 if (ran <= ask + ask / 16) {
-                    stat_cpu_us += esp_timer_get_time() - t0;
-                    stat_cpu_emu += (uint64_t)ran * 1000000 / cps;
+                    const uint64_t us = esp_timer_get_time() - t0, emu = (uint64_t)ran * 1000000 / cps;
+                    stat_cpu_us += us;
+                    stat_cpu_emu += emu;
+                    if (bench_step >= 0) { bench_cpu_us += us; bench_cpu_emu += emu; }
                 }
                 done += ran;
             }
@@ -464,7 +535,8 @@ static void p_run(void)
         if (ms - last_draw >= 40) {
             last_draw = ms;
             int a, b;
-            if (palm_frame(lcd, full, &a, &b)) {
+            if (palm_frame(lcd, full, &a, &b) && (full || !caret_only(a, b))) {
+                memcpy(shown + a * PALM_LCD_W, lcd + a * PALM_LCD_W, (b - a + 1) * PALM_LCD_W);
                 panel_canvas_lock();
                 draw_lcd_rows(panel_canvas(), a, b);
                 panel_canvas_unlock();
@@ -485,6 +557,7 @@ static void p_run(void)
         }
         if (ms - last_stats >= 10000 || want_stats) { want_stats = false; last_stats = ms; stats_line(); }
         if (want_save) { want_save = false; save_session(); }
+        bench_service();
         if (board_power_off_pending()) {
             save_session();
             board_power_off();
@@ -509,16 +582,18 @@ static void p_select_entry(int i) { (void)i; }
 static int p_selected_entry(void) { return 0; }
 static void p_switch_to(int entry) { (void)entry; }
 
-/*   palm salva    the session to the card now
+/*   palm bench    time the CPU on a fixed workload (bench_service)
+ *   palm salva    the session to the card now
  *   s             speed over the last stretch */
 static int p_debug_command(const char *line)
 {
     if (!strcmp(line, "palm salva")) { want_save = true; return 1; }
     if (!strcmp(line, "s")) { want_stats = true; return 1; }
+    if (!strcmp(line, "palm bench")) { want_bench = true; return 1; }
     return 0;
 }
 
-static const char *p_debug_help(void) { return "palm salva | s"; }
+static const char *p_debug_help(void) { return "palm salva | palm bench | s"; }
 
 extern "C" const Machine palm_machine = {
     "Palm V",

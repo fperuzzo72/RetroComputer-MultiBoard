@@ -846,12 +846,21 @@ PALM_SPEED / PALM_BURST / PALM_COALESCE to play the board's slowness.
   aborted; 2048 boot-looped). The ROM is read once, with 32kB room in
   front, and the ROM bank adopts that buffer (PalmRomImage): with two
   copies PSRAM had no 1.3MB block left.
-- **Speed: 17-25% of a Palm V**, ~400 host cycles per emulated
-  instruction (`PALM_PROFILE`, `s` on the console): opcode and memory
-  ~240-310, the per-instruction hardware tick ~90, fetch and checks ~60.
-  umac's Musashi does the same 68000 3-4x faster on this chip. The hot
-  functions in IRAM gained nothing. The clock rate changes after boot
-  (PLL 4 to ~16.6MHz): read it every time.
+- **Speed: 35% of a Palm V** (2026-12-03, from 21.5%; `palm bench` on
+  the console opens the four apps and prints it, so measure with that).
+  What moved it: the hardware tick (DispatchCycle) every 64 cycles instead
+  of every instruction (PALM_CYCLE_BATCH, flushed before any register
+  access in EmBankRegs), a 256-bit filter in front of MetaMemory's
+  breakpoint set, and **the 100 most run UAE opcode handlers in IRAM**
+  (tools/palm_hot_ops.txt, 95% of the instructions, made from palmhost's
+  `ops` with PALM_COUNT_OPS; a forced-include header gives them
+  `.iram1.palmop`). That is how umac's Musashi is fast here too. 150
+  handlers overflow dram0_0_seg; the 100 cost ~10kB of internal RAM for
+  every machine. SCons does not see the forced header: delete cpuemu.c.o
+  when the list changes. Measuring the memory accessors (PALM_PROFILE_MEM)
+  costs a quarter of the speed itself. -Os for the core changed nothing.
+  The owner, with a stylus: "bem usável". The clock rate changes after
+  boot (PLL 4 to ~16.6MHz): read it every time.
 - **The pen, which is what made Graffiti work**: with the finger down the
   Palm OS polls EvtGetPen in a loop and takes a position every ~7ms of its
   own time, ~40ms of the board's. Every touch sample handed over (every

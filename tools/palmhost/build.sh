@@ -26,7 +26,7 @@ OBJ := $(CURDIR)/obj
 INC := $(shell cat inc.txt) -I$(CURDIR) -I$(ROOT)/src/palm
 C_SRC := $(shell cat c.txt)
 CXX_SRC := $(shell cat cxx.txt) cloudpilot/emulator/stacktrace.cpp
-FLAGS := -O2 -w -DEMULATION_LEVEL=EMULATION_UNIX -DNDEBUG -DPALM_HEAP_TABLES
+FLAGS := -O2 -w -DEMULATION_LEVEL=EMULATION_UNIX -DNDEBUG -DPALM_HEAP_TABLES $(PALM_EXTRA)
 COBJ := $(patsubst %.c,$(OBJ)/%.o,$(C_SRC))
 CXXOBJ := $(patsubst %.cpp,$(OBJ)/%.o,$(CXX_SRC))
 all: $(HERE)/palmhost
@@ -37,11 +37,11 @@ $(OBJ)/%.o: $(SRC)/%.cpp
 $(OBJ)/palm_core.o: $(ROOT)/src/palm/palm_core.cpp $(ROOT)/src/palm/palm_core.h
 	@mkdir -p $(dir $@) && $(CXX) -std=c++17 $(FLAGS) $(INC) -c -o $@ $<
 $(OBJ)/palmhost.o: $(HERE)/palmhost.c $(ROOT)/src/palm/palm_core.h silkscreen_gray.h
-	@mkdir -p $(dir $@) && $(CC) -O2 -I$(CURDIR) -I$(ROOT)/src/palm -c -o $@ $<
+	@mkdir -p $(dir $@) && $(CC) -O2 $(PALM_EXTRA) -I$(CURDIR) -I$(ROOT)/src/palm -c -o $@ $<
 $(OBJ)/heap_tables.o: $(HERE)/heap_tables.c
 	@mkdir -p $(dir $@) && $(CC) -O2 -c -o $@ $<
 $(HERE)/palmhost: $(COBJ) $(CXXOBJ) $(OBJ)/palm_core.o $(OBJ)/palmhost.o $(OBJ)/heap_tables.o
 	@$(CXX) -o $@ $^ -lpthread -lz
 MK
-make -C "$OUT" -j"$JOBS" SRC="$SRC" ROOT="$ROOT" HERE="$HERE" CC="${CC:-cc}" CXX="${CXX:-c++}"
+make -C "$OUT" -j"$JOBS" PALM_EXTRA="${PALM_EXTRA--DPALM_CYCLE_BATCH=64}" SRC="$SRC" ROOT="$ROOT" HERE="$HERE" CC="${CC:-cc}" CXX="${CXX:-c++}"
 echo "built: $HERE/palmhost"

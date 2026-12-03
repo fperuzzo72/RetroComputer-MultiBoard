@@ -28,6 +28,24 @@
 #include <zlib.h>
 
 #include "palm_core.h"
+#ifdef PALM_COUNT_OPS
+#include <dlfcn.h>
+uint64_t gPalmOpCount[65536];
+extern void **cpufunctbl;
+/* `ops FILE`: every opcode handler run since the start, by name, with its
+ * count; tools/palm_hot_ops.py picks the boards' IRAM ones from it. */
+static void dump_ops(const char *path) {
+    FILE *f = fopen(path, "w");
+    if (!f) { perror(path); return; }
+    for (int op = 0; op < 65536; op++) {
+        if (!gPalmOpCount[op]) continue;
+        Dl_info d;
+        const char *name = dladdr(cpufunctbl[op], &d) && d.dli_sname ? d.dli_sname : "?";
+        fprintf(f, "%s %llu\n", name, (unsigned long long)gPalmOpCount[op]);
+    }
+    fclose(f);
+}
+#endif
 #include "silkscreen_gray.h"
 
 static uint8_t lcd[PALM_LCD_W * PALM_LCD_H];
@@ -279,6 +297,12 @@ int main(int argc, char **argv) {
                 for (int i = 0; i < npcs && i < 25; i++)
                     fprintf(stderr, "  pc %08lx  %5.1f%%\n", pcs[i][0], 100.0 * pcs[i][1] / tot);
             }
+#ifdef PALM_COUNT_OPS
+        } else if (!strcmp(word, "ops")) {
+            char name[256] = "";
+            sscanf(arg, "%255s", name);
+            dump_ops(name);
+#endif
         } else if (!strcmp(word, "busy")) {
             fprintf(stderr, "busy %s: %.3f s, %.1f M cycles (clock %.2f MHz)\n", arg, busy_seconds,
                     busy_cycles / 1e6, palm_clocks_per_second() / 1e6);

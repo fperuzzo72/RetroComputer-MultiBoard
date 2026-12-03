@@ -18,3 +18,7 @@ subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "palm_silkscre
                 os.path.join(SRC, "cloudpilot", "native", "Silkscreen.cpp"),
                 os.path.join(GEN, "silkscreen_gray.h")], check=True, capture_output=True)
 env.Append(CPPPATH=[GEN])  # noqa: F821
+# The hottest opcode handlers into IRAM (tools/palm_hot_ops.py says why);
+# tools/palm_core.py force-includes this into the core's C files.
+subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "palm_hot_ops.py"), "--header",
+                os.path.join(ROOT, "tools", "palm_hot_ops.txt"), os.path.join(GEN, "palm_hot_ops.h")], check=True)

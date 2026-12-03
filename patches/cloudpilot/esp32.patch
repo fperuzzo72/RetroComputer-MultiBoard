@@ -85,6 +85,83 @@ index 91262126..6de0baa0 100644
      template <typename T>
      void Save(T& savestate);
      void Load(SavestateLoader<ChunkType>& loader);
+diff --git a/src/cloudpilot/emulator/MetaMemory.cpp b/src/cloudpilot/emulator/MetaMemory.cpp
+index ca7e01fe..4e2e7a67 100644
+--- a/src/cloudpilot/emulator/MetaMemory.cpp
++++ b/src/cloudpilot/emulator/MetaMemory.cpp
+@@ -14,6 +14,7 @@
+ #include "MetaMemory.h"
+ 
+ #include <cstddef>
++#include <cstring>
+ 
+ #include "EmBankSRAM.h"
+ #include "EmCommon.h"
+@@ -22,7 +23,20 @@
+ 
+ set<emuptr> MetaMemory::breakpoints;
+ 
+-void MetaMemory::Clear() { breakpoints.clear(); }
++uint8 MetaMemory::breakFilter[32];
++
++void MetaMemory::RebuildBreakFilter() {
++    memset(breakFilter, 0, sizeof breakFilter);
++    for (emuptr a : breakpoints) {
++        const unsigned b = BreakBit(a);
++        breakFilter[b >> 3] |= 1 << (b & 7);
++    }
++}
++
++void MetaMemory::Clear() {
++    breakpoints.clear();
++    RebuildBreakFilter();
++}
+ 
+ void MetaMemory::MarkRange(emuptr start, emuptr end, uint8 v) {
+     if (end <= start) return;
+diff --git a/src/cloudpilot/emulator/MetaMemory.h b/src/cloudpilot/emulator/MetaMemory.h
+index 445ccfba..eff1ca7e 100644
+--- a/src/cloudpilot/emulator/MetaMemory.h
++++ b/src/cloudpilot/emulator/MetaMemory.h
+@@ -43,6 +43,12 @@ class MetaMemory {
+     static void MarkUnmarkRange(emuptr start, emuptr end, uint8 andValue, uint8 orValue);
+ 
+     static std::set<emuptr> breakpoints;
++    // PALM (RetroComputer): asked before every instruction, and a set's
++    // find was a pointer chase in PSRAM on the ESP32. A 256-bit filter of
++    // the addresses in the set answers "no" first; erase rebuilds it.
++    static uint8 breakFilter[32];
++    static inline unsigned BreakBit(emuptr a) { return (a >> 1) & 0xff; }
++    static void RebuildBreakFilter();
+ 
+     enum {
+         kNoAppAccess = 0x0001,
+@@ -140,6 +146,8 @@ inline Bool MetaMemory::IsScreenBuffer32(uint8* metaAddress) {
+ }
+ 
+ inline Bool MetaMemory::IsCPUBreak(emuptr opcodeLocation) {
++    const unsigned b = BreakBit(opcodeLocation);
++    if (!(breakFilter[b >> 3] & (1 << (b & 7)))) return false;
+     return breakpoints.find(opcodeLocation) != breakpoints.end();
+ }
+ 
+@@ -167,6 +175,8 @@ inline void MetaMemory::UnmarkScreen(emuptr begin, emuptr end) {
+ 
+ inline void MetaMemory::MarkInstructionBreak(emuptr opcodeLocation) {
+     breakpoints.insert(opcodeLocation);
++    const unsigned b = BreakBit(opcodeLocation);
++    breakFilter[b >> 3] |= 1 << (b & 7);
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -175,6 +185,7 @@ inline void MetaMemory::MarkInstructionBreak(emuptr opcodeLocation) {
+ 
+ inline void MetaMemory::UnmarkInstructionBreak(emuptr opcodeLocation) {
+     breakpoints.erase(opcodeLocation);
++    RebuildBreakFilter();
+ }
+ 
+ #endif  // _METAMEMORY_H_
 diff --git a/src/cloudpilot/emulator/hardware/EmBankDRAM.cpp b/src/cloudpilot/emulator/hardware/EmBankDRAM.cpp
 index 6aac4ff0..13e49dd7 100644
 --- a/src/cloudpilot/emulator/hardware/EmBankDRAM.cpp
@@ -202,6 +279,70 @@ index d1fe882c..d1542b8f 100644
  
      memcpy(romImage.get() + bufferOffset, buffer, len);
  
+diff --git a/src/cloudpilot/emulator/hardware/EmBankRegs.cpp b/src/cloudpilot/emulator/hardware/EmBankRegs.cpp
+index 2a152f30..19a19e81 100644
+--- a/src/cloudpilot/emulator/hardware/EmBankRegs.cpp
++++ b/src/cloudpilot/emulator/hardware/EmBankRegs.cpp
+@@ -227,6 +227,9 @@ void EmBankRegs::SetBankHandlers(void) {
+ // ---------------------------------------------------------------------------
+ 
+ uint32 EmBankRegs::GetLong(emuptr address) {
++#ifdef PALM_CYCLE_BATCH
++    if (gCPU68K) gCPU68K->FlushCycles();  // the timers up to this instruction
++#endif
+     EmRegs* bank = EmBankRegs::GetSubBank(address, sizeof(uint32));
+ 
+     if (bank) {
+@@ -249,6 +252,9 @@ uint32 EmBankRegs::GetLong(emuptr address) {
+ // ---------------------------------------------------------------------------
+ 
+ uint32 EmBankRegs::GetWord(emuptr address) {
++#ifdef PALM_CYCLE_BATCH
++    if (gCPU68K) gCPU68K->FlushCycles();  // the timers up to this instruction
++#endif
+     EmRegs* bank = EmBankRegs::GetSubBank(address, sizeof(uint16));
+ 
+     if (bank) {
+@@ -271,6 +277,9 @@ uint32 EmBankRegs::GetWord(emuptr address) {
+ // ---------------------------------------------------------------------------
+ 
+ uint32 EmBankRegs::GetByte(emuptr address) {
++#ifdef PALM_CYCLE_BATCH
++    if (gCPU68K) gCPU68K->FlushCycles();  // the timers up to this instruction
++#endif
+     EmRegs* bank = EmBankRegs::GetSubBank(address, sizeof(uint8));
+ 
+     if (bank) {
+@@ -286,6 +295,9 @@ uint32 EmBankRegs::GetByte(emuptr address) {
+ // ---------------------------------------------------------------------------
+ 
+ void EmBankRegs::SetLong(emuptr address, uint32 value) {
++#ifdef PALM_CYCLE_BATCH
++    if (gCPU68K) gCPU68K->FlushCycles();  // the timers up to this instruction
++#endif
+     EmRegs* bank = EmBankRegs::GetSubBank(address, sizeof(uint32));
+ 
+     if (bank) {
+@@ -309,6 +321,9 @@ void EmBankRegs::SetLong(emuptr address, uint32 value) {
+ // ---------------------------------------------------------------------------
+ 
+ void EmBankRegs::SetWord(emuptr address, uint32 value) {
++#ifdef PALM_CYCLE_BATCH
++    if (gCPU68K) gCPU68K->FlushCycles();  // the timers up to this instruction
++#endif
+     EmRegs* bank = EmBankRegs::GetSubBank(address, sizeof(uint16));
+ 
+     if (bank) {
+@@ -332,6 +347,9 @@ void EmBankRegs::SetWord(emuptr address, uint32 value) {
+ // ---------------------------------------------------------------------------
+ 
+ void EmBankRegs::SetByte(emuptr address, uint32 value) {
++#ifdef PALM_CYCLE_BATCH
++    if (gCPU68K) gCPU68K->FlushCycles();  // the timers up to this instruction
++#endif
+     EmRegs* bank = EmBankRegs::GetSubBank(address, sizeof(uint8));
+ 
+     if (bank) {
 diff --git a/src/cloudpilot/emulator/hardware/EmBankSRAM.cpp b/src/cloudpilot/emulator/hardware/EmBankSRAM.cpp
 index b8442bf4..5d0906b4 100644
 --- a/src/cloudpilot/emulator/hardware/EmBankSRAM.cpp
@@ -261,7 +402,7 @@ index b8442bf4..5d0906b4 100644
          ProtectedAccess(address, sizeof(uint8), false);
      }
 diff --git a/src/cloudpilot/emulator/hardware/EmCPU68K.cpp b/src/cloudpilot/emulator/hardware/EmCPU68K.cpp
-index be960ac7..4eadb361 100644
+index be960ac7..014856c8 100644
 --- a/src/cloudpilot/emulator/hardware/EmCPU68K.cpp
 +++ b/src/cloudpilot/emulator/hardware/EmCPU68K.cpp
 @@ -60,6 +60,8 @@ int movem_next[256];    // (normally in newcpu.c)
@@ -273,7 +414,29 @@ index be960ac7..4eadb361 100644
  #else
  cpuop_func* cpufunctbl[65536];  // (normally in newcpu.c)
  #endif
-@@ -353,7 +355,19 @@ void EmCPU68K::DoSaveLoad(T& helper) {
+@@ -113,6 +115,12 @@ EmCPU68K* gCPU68K;
+ // code can be more efficient if "counter" can be cached in a register
+ // instead of being a static or global variable.
+ 
++#ifdef PALM_CYCLE_BATCH
++    #define CYCLE_SLOWLY_MASK 0x1FFF  /* per batch, not per instruction */
++#else
++    #define CYCLE_SLOWLY_MASK 0x7FFF
++#endif
++
+ #define CYCLE(sleeping)                                                                  \
+     {                                                                                    \
+         /* Don't do anything if we're in the middle of an ATrap call.  We don't */       \
+@@ -125,7 +133,7 @@ EmCPU68K* gCPU68K;
+                                                                                          \
+             /* Perform expensive operations. */                                          \
+                                                                                          \
+-            if (sleeping || ((counter++ & 0x7FFF) == 0)) {                               \
++            if (sleeping || ((counter++ & CYCLE_SLOWLY_MASK) == 0)) {                    \
+                 this->CycleSlowly(sleeping);                                             \
+             }                                                                            \
+         }                                                                                \
+@@ -353,12 +361,28 @@ void EmCPU68K::DoSaveLoad(T& helper) {
  //		� EmCPU68K::Execute
  // ---------------------------------------------------------------------------
  
@@ -283,6 +446,7 @@ index be960ac7..4eadb361 100644
 +// cycles (ESP32-S3: CCOUNT, one instruction to read). palm_core.cpp prints it.
 +#include "xtensa/core-macros.h"
 +uint64_t gPalmProf[6];  // checks, fetch, opcode, cycle, special, instructions
++uint64_t gPalmProfMem[2];  // host cycles in memory accessors, accesses (EmMemory.h)
 +#define PROF_T() XTHAL_GET_CCOUNT()
 +#define PROF_ADD(i, t0) do { uint32_t _t = PROF_T(); gPalmProf[i] += _t - (t0); t0 = _t; } while (0)
 +#else
@@ -294,7 +458,15 @@ index be960ac7..4eadb361 100644
      // This function is the bottleneck for all 68K emulation.  It's
      // important that it run as quickly as possible.  To that end,
      // fine tune register allocation as much as we can by hand.
-@@ -377,6 +391,8 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+ 
+     EmValueChanger<uint32> resetCurrentCycles(fCurrentCycles, 0);
++#ifdef PALM_CYCLE_BATCH
++    EmValueChanger<uint32> resetDispatchAt(fDispatchAt, 0);
++#endif
+ 
+     // Do not run cycleSlowly on each call if single stepping
+     int counter = maxCycles ? 0 : 1;
+@@ -377,6 +401,8 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
      // mode, and we need to wind our way back down to that spot.
      // -----------------------------------------------------------------------
  
@@ -303,7 +475,7 @@ index be960ac7..4eadb361 100644
      if (regs.stopped) goto StoppedLoop;
  
      while (1) {
-@@ -406,11 +422,13 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+@@ -406,11 +432,13 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
          if (gDebugger.IsStopped() && !gSession->IsNested()) break;
  #endif
  
@@ -317,7 +489,7 @@ index be960ac7..4eadb361 100644
  
          // =======================================================================
          // Execute the opcode.
-@@ -419,6 +437,7 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+@@ -419,6 +447,7 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
          EmOpcode68K opcode;
  
          opcode = EmMemGet16(pc);
@@ -325,8 +497,16 @@ index be960ac7..4eadb361 100644
  #ifdef TRACE_FUNCTION_CALLS
          traceFunctionCalls(opcode, pc);
  #endif
-@@ -429,11 +448,16 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+@@ -427,13 +456,31 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+         cycles = ((cpuop_func*)((long)cpufunctbl_base + opcode))(opcode);
+ #else
          cycles = (cpufunctbl[opcode])(opcode);
++#endif
++#ifdef PALM_COUNT_OPS
++        // PALM (RetroComputer): palmhost counts the handlers, to choose the
++        // ones the boards run from IRAM (tools/palm_hot_ops.py).
++        extern uint64_t gPalmOpCount[65536];
++        gPalmOpCount[opcode]++;
  #endif
          fCurrentCycles += cycles;
 +        PROF_ADD(2, prof_t);
@@ -334,7 +514,14 @@ index be960ac7..4eadb361 100644
  
          // Perform periodic tasks.
  
++#ifdef PALM_CYCLE_BATCH
++        if (fCurrentCycles >= fDispatchAt) {
++            CYCLE(false);
++            fDispatchAt = fCurrentCycles + PALM_CYCLE_BATCH;
++        }
++#else
          CYCLE(false);
++#endif
 +        PROF_ADD(3, prof_t);
 +#ifdef PALM_PROFILE
 +        gPalmProf[5]++;
@@ -342,7 +529,7 @@ index be960ac7..4eadb361 100644
  
      StoppedLoop:
  
-@@ -445,7 +469,14 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+@@ -445,7 +492,14 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
          // -----------------------------------------------------------------------
  
          if (spcflags || regs.stopped) {
@@ -357,7 +544,21 @@ index be960ac7..4eadb361 100644
          }
  
          if (fCurrentCycles >= maxCycles) break;
-@@ -1171,8 +1202,12 @@ void EmCPU68K::InitializeUAETables(void) {
+@@ -459,6 +513,13 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+     return fCurrentCycles;
+ }
+ 
++#ifdef PALM_CYCLE_BATCH
++void EmCPU68K::FlushCycles() {
++    if (!fSession->IsNested()) EmHAL::DispatchCycle(fSession->GetSystemCycles() + fCurrentCycles, false);
++    fDispatchAt = fCurrentCycles + PALM_CYCLE_BATCH;
++}
++#endif
++
+ // ---------------------------------------------------------------------------
+ //		� EmCPU68K::ExecuteSpecial
+ // ---------------------------------------------------------------------------
+@@ -1171,8 +1232,12 @@ void EmCPU68K::InitializeUAETables(void) {
          (cpuop_func**)malloc(0x10000 * sizeof(cpuop_func*));  // (normally in newcpu.c)
  #endif
  
@@ -371,6 +572,33 @@ index be960ac7..4eadb361 100644
  
      for (opcode = 0; opcode < 65536; opcode++) {
          cpufunctbl[opcode] = op_illg;
+diff --git a/src/cloudpilot/emulator/hardware/EmCPU68K.h b/src/cloudpilot/emulator/hardware/EmCPU68K.h
+index 8c0a36d9..e11affad 100644
+--- a/src/cloudpilot/emulator/hardware/EmCPU68K.h
++++ b/src/cloudpilot/emulator/hardware/EmCPU68K.h
+@@ -267,6 +267,14 @@ class EmCPU68K : public EmCPU {
+     void UpdateRegistersFromSR(void);
+ 
+     void BusError(emuptr address, long size, Bool forRead);
++
++#ifdef PALM_CYCLE_BATCH
++    // PALM (RetroComputer): the hardware hears about the cycles every
++    // PALM_CYCLE_BATCH of them, not after every instruction (17% of the
++    // time on the Mac's profiler went to that call). Anything that reads
++    // the hardware's registers brings it up to date first (EmBankRegs).
++    void FlushCycles();
++#endif
+     void AddressError(emuptr address, long size, Bool forRead);
+ 
+    private:
+@@ -291,6 +299,7 @@ class EmCPU68K : public EmCPU {
+     Hook68KExceptionList fExceptionHandlers[kException_LastException];
+     Hook68KJSR_IndList fHookJSR_Ind;
+     uint32 fCurrentCycles{0};
++    uint32 fDispatchAt{0};
+     Bool isSettingUpExceptionFrame{false};
+ 
+ #if REGISTER_HISTORY
 diff --git a/src/cloudpilot/emulator/hardware/EmHAL.cpp b/src/cloudpilot/emulator/hardware/EmHAL.cpp
 index 69f6f59b..b99873ab 100644
 --- a/src/cloudpilot/emulator/hardware/EmHAL.cpp
@@ -414,7 +642,7 @@ index bab62f0f..965107d5 100644
      // Initialize the valid memory banks.
  
 diff --git a/src/cloudpilot/emulator/hardware/EmMemory.h b/src/cloudpilot/emulator/hardware/EmMemory.h
-index cd78bb9f..1e70f27a 100644
+index cd78bb9f..c2dae88e 100644
 --- a/src/cloudpilot/emulator/hardware/EmMemory.h
 +++ b/src/cloudpilot/emulator/hardware/EmMemory.h
 @@ -63,7 +63,16 @@ typedef struct EmAddressBank {
@@ -434,6 +662,36 @@ index cd78bb9f..1e70f27a 100644
  
  #else  // ECM_DYNAMIC_PATCH
  
+@@ -92,8 +101,29 @@ extern EmAddressBank** gDynEmMemBanksP;
+ 
+ #endif  // ECM_DYNAMIC_PATCH
+ 
++#if defined(PALM_PROFILE_MEM) && defined(__XTENSA__)
++// PALM (RetroComputer): time in the memory accessors, for palm_profile.
++#include "xtensa/core-macros.h"
++extern uint64_t gPalmProfMem[2];  // host cycles, accesses
++static inline uint32 PalmMemTimed(uint32 (*f)(emuptr), emuptr a) {
++    uint32_t t = XTHAL_GET_CCOUNT();
++    uint32 v = f(a);
++    gPalmProfMem[0] += XTHAL_GET_CCOUNT() - t;
++    gPalmProfMem[1]++;
++    return v;
++}
++static inline void PalmMemTimedPut(void (*f)(emuptr, uint32), emuptr a, uint32 v) {
++    uint32_t t = XTHAL_GET_CCOUNT();
++    f(a, v);
++    gPalmProfMem[0] += XTHAL_GET_CCOUNT() - t;
++    gPalmProfMem[1]++;
++}
++#define EmMemCallGetFunc(func, addr) PalmMemTimed(EmMemGetBank(addr).func, addr)
++#define EmMemCallPutFunc(func, addr, v) PalmMemTimedPut(EmMemGetBank(addr).func, addr, v)
++#else
+ #define EmMemCallGetFunc(func, addr) ((*EmMemGetBank(addr).func)(addr))
+ #define EmMemCallPutFunc(func, addr, v) ((*EmMemGetBank(addr).func)(addr, v))
++#endif
+ 
+ // ---------------------------------------------------------------------------
+ //		� EmMemGet32
 diff --git a/src/cloudpilot/emulator/hardware/EmRegsEZ.cpp b/src/cloudpilot/emulator/hardware/EmRegsEZ.cpp
 index c63432d8..0b812976 100644
 --- a/src/cloudpilot/emulator/hardware/EmRegsEZ.cpp

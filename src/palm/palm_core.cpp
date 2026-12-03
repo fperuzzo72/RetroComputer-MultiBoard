@@ -229,14 +229,18 @@ extern "C" int palm_install(const unsigned char* db, unsigned long size) {
 
 #ifdef PALM_PROFILE
 extern uint64_t gPalmProf[6];
+extern uint64_t gPalmProfMem[2];
 extern "C" void palm_profile(char* out, int n) {
     const double ins = gPalmProf[5] ? (double)gPalmProf[5] : 1;
+    const double acc = gPalmProfMem[1] ? (double)gPalmProfMem[1] : 1;
     snprintf(out, n,
              "%.0fk instructions; host cycles per instruction: checks %.0f, fetch %.0f, opcode %.0f, "
-             "cycle %.0f, special %.0f",
+             "cycle %.0f, special %.0f; memory %.0f (%.2f accesses of %.0f)",
              gPalmProf[5] / 1000.0, gPalmProf[0] / ins, gPalmProf[1] / ins, gPalmProf[2] / ins,
-             gPalmProf[3] / ins, gPalmProf[4] / ins);
+             gPalmProf[3] / ins, gPalmProf[4] / ins, gPalmProfMem[0] / ins, gPalmProfMem[1] / ins,
+             gPalmProfMem[0] / acc);
     memset(gPalmProf, 0, sizeof gPalmProf);
+    memset(gPalmProfMem, 0, sizeof gPalmProfMem);
 }
 #endif
 
