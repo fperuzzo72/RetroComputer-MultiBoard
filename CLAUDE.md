@@ -899,6 +899,18 @@ PALM_SPEED / PALM_BURST / PALM_COALESCE to play the board's slowness.
   and SplashID want OS 4, and a Palm Vx's 8MB RAM does not fit in 8MB of
   PSRAM). They came from the Kindle's Vx session (palm-emulator's preview,
   `backup:`).
+- **The Agenda goes into the Date Book, one way** (2026-12-03,
+  `palm_datebook.cpp`, where the Agenda is built in): on entering the Palm
+  the Agenda's files become a DatebookDB.pdb (its own appointments, the
+  series, the iCloud copy minus what the Agenda hides as its own, the
+  birthdays yearly), read by the Agenda's own parser; if its hash differs
+  from the last one in /palm/agenda-sinc.txt it replaces the Palm's whole
+  Date Book, so what is typed there is lost (the owner's choice). The
+  Date Book app is left for Memo Pad first: with it open the install
+  fails (-6, seen in palmhost). The hash is written only after the
+  session holding it is saved. `tools/palm_datebook` builds the same file
+  on the Mac; it is byte for byte palm-emulator's agenda2datebook.py on
+  three cards. `palm agenda` on the console forces it.
 - `where on`/`off` in palmhost histograms the PC; the ROM's MacsBug names
   resolve with the big ROM based at 0x10C08000.
 

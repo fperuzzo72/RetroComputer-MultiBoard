@@ -42,6 +42,11 @@
 #include "panel_eink.h"
 #include "eink_board.h"
 #include "palm_core.h"
+#include <string>
+#include <time.h>
+#if HAVE_MACHINE_AGENDA
+#include "palm_datebook.h"
+#endif
 #ifdef PALM_PROFILE
 extern "C" void palm_profile(char *out, int n);
 #endif
@@ -442,6 +447,95 @@ static int install_from_card(void)
     return r;
 }
 
+static volatile bool want_save, want_stats, want_bench, want_install, want_datebook, force_datebook;
+
+/* The Agenda as the Date Book, one way (palm_datebook.h): on entering the
+ * Palm (and on `palm agenda`) the database is built from the Agenda's
+ * files, and if it differs from the one that went in last time it
+ * replaces the Palm's Date Book. The Date Book app is left first (Memo
+ * Pad pressed, the install 1.5s later), because it holds its database
+ * open. What went in is remembered by a hash in /palm/agenda-sinc.txt,
+ * written once the session holding it is saved. */
+#if HAVE_MACHINE_AGENDA
+#define DATEBOOK_STATE "/palm/agenda-sinc.txt"
+static std::string *datebook_pdb;          /* waiting to go in */
+static uint32_t datebook_hash, datebook_hash_in;   /* built; installed and waiting for the session save */
+static uint32_t datebook_release_ms, datebook_install_ms;
+
+static void datebook_check(bool force)
+{
+    if (datebook_pdb) return;
+    const uint32_t t0 = millis();
+    board_sd_lock();
+    uint32_t last = 0;
+    FsFile f = SDCardManager::getInstance().open(DATEBOOK_STATE);
+    if (f) {
+        char buf[16] = {};
+        f.read((uint8_t *)buf, sizeof buf - 1);
+        f.close();
+        last = strtoul(buf, nullptr, 16);
+    }
+    DatebookCounts c;
+    std::string *pdb = new std::string(palm_datebook_build(agenda_card_storage(), (uint32_t)(time(nullptr) + 2082844800u), &c));
+    board_sd_unlock();
+    datebook_hash = palm_datebook_hash(*pdb);
+    Serial.printf("palm: agenda: %d own, %d series, %d iCloud (%d hidden as own), %d birthdays, %d out of the Palm's years; "
+                  "%u bytes, hash %08lx, last in %08lx, %lu ms\n", c.own, c.series, c.cloud, c.hidden, c.birthdays, c.skipped,
+                  (unsigned)pdb->size(), (unsigned long)datebook_hash, (unsigned long)last, (unsigned long)(millis() - t0));
+    if (datebook_hash == last && !force) {
+        Serial.println("palm: agenda: the Date Book is up to date");
+        delete pdb;
+        return;
+    }
+    datebook_pdb = pdb;
+    palm_button(PALM_BTN_APP4, 1);   /* out of the Date Book */
+    datebook_release_ms = millis() | 1;
+    datebook_install_ms = (millis() + 1500) | 1;
+}
+
+static void datebook_service(void)
+{
+    if (datebook_release_ms && millis() - datebook_release_ms > 300) {
+        palm_button(PALM_BTN_APP4, 0);
+        datebook_release_ms = 0;
+    }
+    if (datebook_install_ms && !datebook_release_ms && (int32_t)(millis() - datebook_install_ms) >= 0) {
+        datebook_install_ms = 0;
+        const int res = palm_install((const unsigned char *)datebook_pdb->data(), datebook_pdb->size());
+        Serial.printf("palm: agenda: Date Book install: %s\n", res == 1 ? "ok" : res == 2 ? "ok, the Palm wants a reset" : "FAILED");
+        delete datebook_pdb;
+        datebook_pdb = nullptr;
+        if (res >= 1) {
+            datebook_hash_in = datebook_hash;
+            want_save = true;
+        }
+    }
+}
+
+static bool datebook_busy(void) { return datebook_pdb != nullptr; }
+
+/* After a session save: the Date Book in it is the one remembered. */
+static void datebook_saved(void)
+{
+    if (!datebook_hash_in) return;
+    board_sd_lock();
+    FsFile f = SDCardManager::getInstance().open(DATEBOOK_STATE, O_WRONLY | O_CREAT | O_TRUNC);
+    if (f) {
+        char buf[16];
+        const int n = snprintf(buf, sizeof buf, "%08lx\n", (unsigned long)datebook_hash_in);
+        f.write((const uint8_t *)buf, n);
+        f.close();
+    }
+    board_sd_unlock();
+    datebook_hash_in = 0;
+}
+#else
+static void datebook_check(bool) {}
+static void datebook_service(void) {}
+static bool datebook_busy(void) { return false; }
+static void datebook_saved(void) {}
+#endif
+
 static bool restore_session_locked(void)
 {
     FsFile f = SDCardManager::getInstance().open(SESSION_PATH);
@@ -472,8 +566,6 @@ static bool restore_session(void)
 static uint64_t stat_emu, stat_busy_us, stat_t0, stat_cpu_us, stat_cpu_emu;   /* stat_emu: emulated microseconds */
 static uint64_t boot_us, boot_ui_us;
 static double boot_ui_emu;
-static volatile bool want_save, want_stats, want_bench, want_install;
-
 /* `palm bench`: a fixed workload to time the CPU by. The hardware buttons
  * in turn (Date Book, Address, To Do, Memo, Date Book), 3s apart, and the
  * speed of the instructions run meanwhile: opening an app is drawing and
@@ -645,6 +737,7 @@ static void p_run(void)
         }
         if (!boot_ui_us && palm_ui_ready()) {
             want_install = true;
+            want_datebook = true;
             boot_ui_us = esp_timer_get_time();
             boot_ui_emu = total_emu / 1e6;
             Serial.printf("palm: UI up %s after %.2fs of wall, %.2fs emulated\n", restored ? "(restored)" : "",
@@ -680,6 +773,12 @@ static void p_run(void)
             want_install = false;
             if (install_from_card()) want_save = true;
         }
+        if (want_datebook && !want_install && !install_release_ms && boot_ui_us && palm_power_on()) {
+            want_datebook = false;
+            datebook_check(force_datebook);
+            force_datebook = false;
+        }
+        datebook_service();
         if (install_release_ms && millis() - install_release_ms > 300) {
             palm_button(PALM_BTN_APP4, 0);
             install_release_ms = 0;
@@ -688,7 +787,10 @@ static void p_run(void)
             touched_ms = 0;
             want_save = true;
         }
-        if (want_save && !install_release_ms) { want_save = false; save_session(); }
+        if (want_save && !install_release_ms && !datebook_busy()) {
+            want_save = false;
+            if (save_session()) datebook_saved();
+        }
         bench_service();
         if (board_power_off_pending()) {
             save_session();
@@ -717,6 +819,7 @@ static void p_switch_to(int entry) { (void)entry; }
 /*   palm bench    time the CPU on a fixed workload (bench_service)
  *   palm salva    the session to the card now
  *   palm instala  install /palm/instalar's .prc and .pdb now
+ *   palm agenda   the Agenda into the Date Book now, changed or not
  *   s             speed over the last stretch */
 static int p_debug_command(const char *line)
 {
@@ -724,10 +827,11 @@ static int p_debug_command(const char *line)
     if (!strcmp(line, "s")) { want_stats = true; return 1; }
     if (!strcmp(line, "palm bench")) { want_bench = true; return 1; }
     if (!strcmp(line, "palm instala")) { want_install = true; return 1; }
+    if (!strcmp(line, "palm agenda")) { force_datebook = true; want_datebook = true; return 1; }
     return 0;
 }
 
-static const char *p_debug_help(void) { return "palm salva | palm instala | palm bench | s"; }
+static const char *p_debug_help(void) { return "palm salva | palm instala | palm agenda | palm bench | s"; }
 
 extern "C" const Machine palm_machine = {
     "Palm V",

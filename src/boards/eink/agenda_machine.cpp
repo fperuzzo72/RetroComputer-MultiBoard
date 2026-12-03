@@ -92,6 +92,7 @@ struct CardStorage : Storage {
 };
 
 static CardStorage card;
+Storage *agenda_card_storage(void) { return &card; }  /* the Palm's Date Book reads it (palm_datebook.h) */
 static Agenda agenda(&card);
 static DayLog daylog(&card);
 static Birthdays birthdays(&card);
