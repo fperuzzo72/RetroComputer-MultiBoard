@@ -57,13 +57,17 @@ extern "C" void palm_profile(char *out, int n);
 #define SESSION_PATH "/palm/sessao.bin"
 #define SESSION_TMP  "/palm/sessao.tmp"
 
-/* The portrait picture. */
-#define PW CANVAS_H          /* 480 */
-#define PH CANVAS_W          /* 800 */
-#define SCALE 3
+/* The portrait picture: the panel held upright, PW x PH (480x800 on the
+ * Paper Mono, 540x960 on the PaperS3). The Palm fills its width: one Palm
+ * pixel is PW/160 panel pixels, 3 on the Paper Mono and 3.375 on the
+ * PaperS3 (nearest pixel, so columns of 3 and 4 there). The LCD, the
+ * silkscreen below it, and the button bar in what is left. */
+#define PW CANVAS_H
+#define PH CANVAS_W
+#define PS(v) ((v) * PW / PALM_LCD_W)               /* Palm pixels to panel pixels */
 #define LCD_Y 0
-#define SILK_Y (PALM_LCD_H * SCALE)                 /* 480 */
-#define BAR_Y (SILK_Y + 60 * SCALE)                 /* 660 */
+#define SILK_Y PS(PALM_LCD_H)                       /* 480; 540 */
+#define BAR_Y PS(PALM_LCD_H + 60)                   /* 660; 742 */
 
 static volatile bool is_ready;
 static unsigned long draws;
@@ -154,10 +158,12 @@ static void arrow(uint8_t *c, int cx, int cy, int up)
 
 static void draw_static(uint8_t *c)
 {
-    fill(c, 0, 0, PW, PH, 0);
-    for (int y = 0; y < SILK_H; y++)
-        for (int x = 0; x < SILK_W && x < PW; x++)
-            if (SILK_GRAY[y * SILK_W + x] < 128) px(c, x, SILK_Y + y, 1);
+    memset(c, 0xFF, CANVAS_BYTES);   /* the whole panel white */
+    for (int y = SILK_Y; y < BAR_Y; y++) {
+        const int sy = (y - SILK_Y) * SILK_H / (BAR_Y - SILK_Y);
+        for (int x = 0; x < PW; x++)
+            if (SILK_GRAY[sy * SILK_W + x * SILK_W / PW] < 128) px(c, x, y, 1);
+    }
     for (int i = 0; i < NBUTTONS; i++) {
         const int x = i * BTN_W, cx = x + BTN_W / 2, cy = BAR_Y + (PH - BAR_Y) / 2;
         const int ic = kButtons[i].icon;
@@ -168,10 +174,11 @@ static void draw_static(uint8_t *c)
             arrow(c, cx, cy, kButtons[i].button == PALM_BTN_UP);
         } else if (icons && icons[ic].w) {
             const PalmIcon &k = icons[ic];
-            const int ox = cx - k.w * SCALE / 2, oy = cy - k.h * SCALE / 2;
+            const int ox = cx - PS(k.w) / 2, oy = cy - PS(k.h) / 2;
             for (int y = 0; y < k.h; y++)
                 for (int xx = 0; xx < k.w; xx++)
-                    if (k.px[y * k.w + xx]) fill(c, ox + xx * SCALE, oy + y * SCALE, SCALE, SCALE, 1);
+                    if (k.px[y * k.w + xx])
+                        fill(c, ox + PS(xx), oy + PS(y), PS(xx + 1) - PS(xx), PS(y + 1) - PS(y), 1);
         } else {
             const int tw = (int)strlen(kButtons[i].label) * 12 - 2;
             text(c, kButtons[i].label, cx - tw / 2, cy - 7, 2);
@@ -184,8 +191,7 @@ static void draw_lcd_rows(uint8_t *c, int first, int last)
     for (int y = first; y <= last; y++)
         for (int x = 0; x < PALM_LCD_W; x++) {
             const int black = lcd[y * PALM_LCD_W + x] >= 2;
-            for (int sy = 0; sy < SCALE; sy++)
-                for (int sx = 0; sx < SCALE; sx++) px(c, x * SCALE + sx, LCD_Y + y * SCALE + sy, black);
+            fill(c, PS(x), LCD_Y + PS(y), PS(x + 1) - PS(x), PS(y + 1) - PS(y), black);
         }
 }
 
@@ -211,6 +217,10 @@ static void to_portrait(int x, int y, int *ax, int *ay)
 }
 
 static int pen_on_palm, button_down = -1, swallow;
+/* The session is saved 30s after the last touch that did something: the
+ * PaperS3 has no power button the firmware sees, and a reset (a flash, a
+ * cable) used to lose everything since the last `palm salva`. */
+static uint32_t touched_ms;
 /* A fixed workload to time: from a hardware button to the picture
  * standing still for a second (Date Book opening, say). */
 static uint64_t settle_from_us, settle_last_us;
@@ -242,6 +252,7 @@ static void pen_hand_over(void)
 static void pen_sample(const PenSample &s)
 {
     if (!s.down) {
+        if (pen_on_palm || button_down >= 0) touched_ms = millis() | 1;
         if (pen_on_palm) {
             if (have_latest) palm_pen(1, latest_x, latest_y);
             have_latest = 0;
@@ -261,7 +272,7 @@ static void pen_sample(const PenSample &s)
     to_portrait(s.x, s.y, &ax, &ay);
     if (button_down >= 0 || swallow) return;   /* a button holds the pen until it lifts */
     if (ay >= BAR_Y && !pen_on_palm) {
-        const int i = ax / BTN_W;
+        const int i = ax < 0 ? -1 : ax / BTN_W;
         if (i >= 0 && i < NBUTTONS) {
             button_down = i;
             palm_button(kButtons[i].button, 1);
@@ -278,7 +289,10 @@ static void pen_sample(const PenSample &s)
         swallow = 1;   /* this touch only woke it */
         return;
     }
-    int dx = ax / SCALE, dy = ay / SCALE;
+    int dx = ax * PALM_LCD_W / PW, dy = ay * PALM_LCD_W / PW;
+    if (dx < 0) dx = 0;
+    if (dx > PALM_LCD_W - 1) dx = PALM_LCD_W - 1;
+    if (dy < 0) dy = 0;
     if (dy > PALM_DIGI_H - 1) dy = PALM_DIGI_H - 1;
     if (!pen_on_palm) {
         stroke_t0 = esp_timer_get_time();
@@ -294,7 +308,7 @@ static void pen_sample(const PenSample &s)
 
 /* --- the card ----------------------------------------------------------- */
 
-static bool load_rom(unsigned char **rom, unsigned long *size)
+static bool load_rom_locked(unsigned char **rom, unsigned long *size)
 {
     FsFile f = SDCardManager::getInstance().open(ROM_PATH);
     if (!f) { Serial.println("palm: no " ROM_PATH " on the card"); return false; }
@@ -307,7 +321,15 @@ static bool load_rom(unsigned char **rom, unsigned long *size)
     return ok;
 }
 
-static bool save_session(void)
+static bool load_rom(unsigned char **rom, unsigned long *size)
+{
+    board_sd_lock();
+    const bool r = load_rom_locked(rom, size);
+    board_sd_unlock();
+    return r;
+}
+
+static bool save_session_locked(void)
 {
     const uint32_t t0 = millis();
     unsigned long ms, ss;
@@ -331,6 +353,14 @@ static bool save_session(void)
     return ok;
 }
 
+static bool save_session(void)
+{
+    board_sd_lock();
+    const bool r = save_session_locked();
+    board_sd_unlock();
+    return r;
+}
+
 /* Apps from the card: every .prc and .pdb in /palm/instalar goes into the
  * Palm once its UI is up (and on `palm instala`), then moves to
  * /palm/instalados and the session is saved. The launcher does not rescan
@@ -340,7 +370,7 @@ static bool save_session(void)
 #define INSTALLED_DIR "/palm/instalados"
 static uint32_t install_release_ms;
 
-static int install_from_card(void)
+static int install_from_card_locked(void)
 {
     SDCardManager &sd = SDCardManager::getInstance();
     FsFile dir = sd.open(INSTALL_DIR);
@@ -385,7 +415,15 @@ static int install_from_card(void)
     return done;
 }
 
-static bool restore_session(void)
+static int install_from_card(void)
+{
+    board_sd_lock();
+    const int r = install_from_card_locked();
+    board_sd_unlock();
+    return r;
+}
+
+static bool restore_session_locked(void)
 {
     FsFile f = SDCardManager::getInstance().open(SESSION_PATH);
     if (!f) return false;
@@ -400,6 +438,14 @@ static bool restore_session(void)
     free(s);
     Serial.printf("palm: session %s\n", ok ? "restored" : "NOT restored (a fresh Palm)");
     return ok;
+}
+
+static bool restore_session(void)
+{
+    board_sd_lock();
+    const bool r = restore_session_locked();
+    board_sd_unlock();
+    return r;
 }
 
 /* --- measuring ------------------------------------------------------------ */
@@ -483,7 +529,7 @@ static void halt(const char *why)
     board_ui(1);
     panel_canvas_lock();
     uint8_t *c = panel_canvas();
-    fill(c, 0, 0, PW, PH, 0);
+    memset(c, 0xFF, CANVAS_BYTES);
     text(c, "PALM:", 20, 300, 3);
     text(c, why, 20, 340, 2);
     panel_canvas_unlock();
@@ -618,6 +664,10 @@ static void p_run(void)
         if (install_release_ms && millis() - install_release_ms > 300) {
             palm_button(PALM_BTN_APP4, 0);
             install_release_ms = 0;
+        }
+        if (touched_ms && !pen_on_palm && button_down < 0 && millis() - touched_ms > 30000) {
+            touched_ms = 0;
+            want_save = true;
         }
         if (want_save && !install_release_ms) { want_save = false; save_session(); }
         bench_service();

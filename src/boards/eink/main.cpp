@@ -112,6 +112,9 @@ static bool mouse_btn, refresh_btn;
 
 static unsigned long input_gap_max;   /* longest time between samples, ms */
 static SemaphoreHandle_t i2c_lock;    /* see panel.cpp: touch, power chip, panel reset */
+static SemaphoreHandle_t sd_mutex;    /* board_sd_lock() */
+extern "C" void board_sd_lock(void) { if (sd_mutex) xSemaphoreTakeRecursive(sd_mutex, portMAX_DELAY); }
+extern "C" void board_sd_unlock(void) { if (sd_mutex) xSemaphoreGiveRecursive(sd_mutex); }
 /* What the input task is doing, for `s` when it seems stuck. */
 static volatile int input_stage;
 static const char *const input_stages[] = { "sleeping", "reading the touch panel", "buttons", "holds", "touch" };
@@ -644,17 +647,24 @@ static void console_command(const char *line)
     } else if (!strcmp(line, "rtc") || !strncmp(line, "rtc ", 4)) {
         clock_command(line + 3, i2c_lock);
     } else if (!strncmp(line, "put ", 4)) {
+        board_sd_lock();
         sd_put(line + 4);
+        board_sd_unlock();
     } else if (!strncmp(line, "get /", 5)) {
+        board_sd_lock();
         sd_get(line + 4);
+        board_sd_unlock();
     } else if (!strncmp(line, "rm /", 4)) {
         /* a file off the card; spaces travel as '|', as for put */
         char path[160];
         strncpy(path, line + 3, sizeof path - 1);
         path[sizeof path - 1] = 0;
         for (char *c = path; *c; c++) if (*c == '|') *c = ' ';
+        board_sd_lock();
         Serial.printf("%s %s\n", SDCardManager::getInstance().remove(path) ? "removed" : "error: cannot remove", path);
+        board_sd_unlock();
     } else if (!strncmp(line, "ls /", 4)) {
+        board_sd_lock();
         FsFile dir = SDCardManager::getInstance().open(line + 3);
         FsFile e;
         char n[96];
@@ -664,6 +674,7 @@ static void console_command(const char *line)
             e.close();
         }
         if (dir) dir.close();
+        board_sd_unlock();
     } else if (!strcmp(line, "desligar")) {
         /* the power button's click, from the console */
         power_click_at = millis();
@@ -838,6 +849,7 @@ void setup()
                   heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
     i2c_lock = xSemaphoreCreateMutex();
+    sd_mutex = xSemaphoreCreateRecursiveMutex();
     panel_set_i2c_lock(i2c_lock);
     panel_begin();
     display8_attach(panel_canvas());

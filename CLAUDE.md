@@ -902,6 +902,31 @@ PALM_SPEED / PALM_BURST / PALM_COALESCE to play the board's slowness.
 - `where on`/`off` in palmhost histograms the PC; the ROM's MacsBug names
   resolve with the big ROM based at 0x10C08000.
 
+## Lite: the Agenda, the MSX and the Palm (2026-12-03)
+
+`pio run -e papermono-lite` and `-e papers3-lite` (platformio.ini,
+[eink_lite]): the same slots as the full builds (app1 on the Paper Mono,
+app2 on the PaperS3), without the Spectrum, Mac, C64 and PC. 3.8MB of
+flash instead of 6.7MB; on the Paper Mono 108kB of internal RAM free in
+the Palm (29kB in the full build). Both devices run it since 2026-12-03,
+the owner's request. The chosen machine is kept by name, so the Palm
+stays chosen across full and Lite.
+
+- **The Palm on the PaperS3** (only in papers3-lite): the picture fills
+  the panel's width, PW/160 = 3.375 panel pixels a Palm pixel (nearest,
+  columns of 3 and 4; PS() in palm_machine.cpp), the button bar in what is
+  left. On the Paper Mono PS() is exactly 3x and nothing moved. 40% of a
+  Palm V there, 36-37% on the Paper Mono.
+- **The session saves itself 30s after the last touch**: the PaperS3's
+  side button never reaches the firmware, and a reset lost everything
+  since the last `palm salva`.
+- **board_sd_lock()**: SdFat is not safe from two tasks. A `put` over the
+  cable while the Palm installed an app and saved its session left the
+  PaperS3's card answering nothing ("SD card not detected", CMD0 0xFF)
+  until it was taken out and put back; the Paper Mono's "NO ROM ON THE
+  CARD" that morning was likely the same. The console's put/get/rm/ls and
+  the Palm's card work now take the lock.
+
 ## The Paper Mono: MSX, Spectrum and Macintosh (2026-09-28 night)
 
 `pio run -e papermono` carries all three, chosen at boot (chooser.cpp,

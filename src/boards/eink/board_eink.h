@@ -31,6 +31,13 @@ int  board_take_tap(int *x, int *y, unsigned long wait_ms);
 int  board_power_off_pending(void);
 void board_power_off(void);
 
+/* The card, one writer at a time. SdFat is not safe from two tasks: the
+ * console's `put` (board task) and the Palm saving its session (machine
+ * task) at once left the PaperS3's card answering nothing until it was
+ * taken out (2026-12-03). Recursive; held for a whole operation. */
+void board_sd_lock(void);
+void board_sd_unlock(void);
+
 #ifdef __cplusplus
 }
 #endif
