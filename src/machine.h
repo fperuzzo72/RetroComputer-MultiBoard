@@ -84,6 +84,13 @@ typedef struct Machine {
      * panel. NULL for a machine without a mouse; the 8-bit machines leave
      * it out of their initialisers and get that for free. */
     void        (*pointer)(int x, int y, int button);
+
+    /* --- a pen, for a machine that reads strokes ------------------------
+     * Every touch sample as it is, in the upright frame menus' taps use
+     * (board_eink.h), and down 0 once when the finger lifts: the Palm's
+     * Graffiti, which needs the samples, not taps or a trackpad. NULL for
+     * everybody else. */
+    void        (*pen)(int x, int y, int down);
 } Machine;
 
 /* Every machine in this firmware, and the one that was chosen. */

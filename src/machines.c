@@ -43,6 +43,9 @@ extern const Machine msx2_machine;
 #ifdef HAVE_MACHINE_SCUMMVM
 extern const Machine scummvm_machine;
 #endif
+#ifdef HAVE_MACHINE_PALM
+extern const Machine palm_machine;
+#endif
 
 const Machine *const machine_list[] = {
     /* not a computer: the owner's Agenda apps, first (his choice, 2026-11-30) */
@@ -75,6 +78,9 @@ const Machine *const machine_list[] = {
 #endif
 #ifdef HAVE_MACHINE_SCUMMVM
     &scummvm_machine,
+#endif
+#ifdef HAVE_MACHINE_PALM
+    &palm_machine,
 #endif
 };
 

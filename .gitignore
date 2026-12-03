@@ -60,3 +60,5 @@ build/vaio/
 
 # built by tools/agenda_eink
 tools/agenda_eink/shots
+tools/palmhost/build/
+tools/palmhost/palmhost

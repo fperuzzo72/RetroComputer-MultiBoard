@@ -825,6 +825,51 @@ touch right, saves to the card, the five computers unchanged.
   included, so the two devices sync as twins; /config/icloud.txt was sent
   by the owner (never read it).
 
+## The Palm on the Paper Mono (2026-12-03)
+
+A Palm V with Palm OS 3.3, last in the Paper Mono's machine_list
+(`src/boards/eink/palm_machine.cpp`, `src/palm/`). The core is
+CloudpilotEmu, **a submodule at 3f854ef3** (GPLv3, POSE's descendant, UAE's
+68000), with `patches/cloudpilot/esp32.patch` applied by the build.
+`tools/palm_core.py` builds it in an environment of its own; the ROM is
+`/palm/Palm-V-3.3-en.rom` on the card, never in the repo. **The owner found
+Graffiti "bem usável" on the device on 2026-12-03.** Use `tools/palmhost`
+first: the same palm_core.cpp on the Mac, PNG shots, sessions, and
+PALM_SPEED / PALM_BURST / PALM_COALESCE to play the board's slowness.
+
+- **int32_t is int in the core** (palm_int.h, -D__INT32_TYPE__): Xtensa's
+  is long and the core's overloads assume otherwise. Only palm_core.cpp
+  sees the core; everything else gets palm_core.h, plain C, no Arduino.h.
+- **Memory**: the opcode and bank tables (256kB each) and everything from
+  16 bytes up go to PSRAM (heap_caps_malloc_extmem_enable(16) before boot:
+  the core's small allocations emptied internal RAM and printf's lock
+  aborted; 2048 boot-looped). The ROM is read once, with 32kB room in
+  front, and the ROM bank adopts that buffer (PalmRomImage): with two
+  copies PSRAM had no 1.3MB block left.
+- **Speed: 17-25% of a Palm V**, ~400 host cycles per emulated
+  instruction (`PALM_PROFILE`, `s` on the console): opcode and memory
+  ~240-310, the per-instruction hardware tick ~90, fetch and checks ~60.
+  umac's Musashi does the same 68000 3-4x faster on this chip. The hot
+  functions in IRAM gained nothing. The clock rate changes after boot
+  (PLL 4 to ~16.6MHz): read it every time.
+- **The pen, which is what made Graffiti work**: with the finger down the
+  Palm OS polls EvtGetPen in a loop and takes a position every ~7ms of its
+  own time, ~40ms of the board's. Every touch sample handed over (every
+  11ms) left 39-67 queued after a stroke, 2-4s to drain, and the core's
+  queue of 20 dropped the oldest, so Graffiti read them wrong. Now only the
+  latest position waits in palm_machine.cpp and goes over when the Palm has
+  taken the one before; the core's pen queue is 128; the run loop yields
+  every 20ms. On the console each stroke prints its samples, the queue at
+  pen-up and when the LCD changed.
+- **Palm OS 2.0 was measured and is no faster**: a stroke costs the same
+  cycles, opening apps more. Its first-boot calibration never accepted the
+  second target on the host; PenCalibrate is taken as identity below OS 3.
+- The bottom row is the hardware buttons with the ROM's own icons (the
+  Buttons panel's Tbmp 1000-1004, palm_rom_icons), the rocker as arrows.
+- Install apps while another app is open: the launcher does not rescan.
+- `where on`/`off` in palmhost histograms the PC; the ROM's MacsBug names
+  resolve with the big ROM based at 0x10C08000.
+
 ## The Paper Mono: MSX, Spectrum and Macintosh (2026-09-28 night)
 
 `pio run -e papermono` carries all three, chosen at boot (chooser.cpp,
@@ -993,4 +1038,6 @@ texts for every vendored/adapted piece are in `third_party_licenses/`.
 `lib/umac/` is MIT except its disc driver (Basilisk II) and key code
 table (Mini vMac), which are GPLv2; see
 `third_party_licenses/umac_and_musashi.txt`.
+`third_party/cloudpilot-emu` (the Palm) is GPLv3, a submodule with its
+own licence, like lib/c64; `patches/cloudpilot/` are changes to it.
 Keep this distinction intact in any future README/LICENSE edits.

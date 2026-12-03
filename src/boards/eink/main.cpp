@@ -280,6 +280,20 @@ static void hold_service(void)
 static void touch_service(void)
 {
     float nx, ny;
+    if (!ui_mode && machine->pen) {
+        /* the Palm: every sample, every 10ms, for Graffiti */
+        static bool was;
+        const bool touching = input.isTouchHeldAt(nx, ny);
+        if (touching) {
+            int x, y;
+            upright(nx, ny, &x, &y);
+            machine->pen(x, y, 1);
+        } else if (was) {
+            machine->pen(0, 0, 0);
+        }
+        was = touching;
+        return;
+    }
     if (ui_mode || !machine->pointer) {
         /* a menu, or a machine that has no use for the panel: taps only,
          * and not the lift of a finger held for a refresh (hold_service) */

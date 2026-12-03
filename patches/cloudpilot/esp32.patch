@@ -1,0 +1,527 @@
+diff --git a/src/cloudpilot/emulator/EmCommon.h b/src/cloudpilot/emulator/EmCommon.h
+index dd4463f7..6c0c1272 100644
+--- a/src/cloudpilot/emulator/EmCommon.h
++++ b/src/cloudpilot/emulator/EmCommon.h
+@@ -24,6 +24,19 @@
+ #include <iostream>
+ 
+ #include "CPEndian.h"
++
++// RetroComputer: the hot path of the CPU loop and the memory banks, placed
++// in IRAM on the ESP32-S3, where the 16 kB instruction cache cannot hold
++// the core (measured: ~100 host cycles per instruction to call a near-empty
++// function from flash). Empty elsewhere.
++#ifndef PALM_FAST
++#if defined(PALM_HEAP_TABLES) && defined(__XTENSA__)
++#include "esp_attr.h"
++#define PALM_FAST IRAM_ATTR
++#else
++#define PALM_FAST
++#endif
++#endif
+ #include "Switches.h"
+ 
+ // ==================================================================================
+diff --git a/src/cloudpilot/emulator/EmPalmOS.cpp b/src/cloudpilot/emulator/EmPalmOS.cpp
+index 2303715b..5865f1a2 100644
+--- a/src/cloudpilot/emulator/EmPalmOS.cpp
++++ b/src/cloudpilot/emulator/EmPalmOS.cpp
+@@ -38,13 +38,17 @@
+ namespace {
+     constexpr int MIN_CYCLES_BETWEEN_EVENTS = 10000;
+     constexpr int EVENT_QUEUE_SIZE = 20;
++    // PALM (RetroComputer): 20 pen samples is a fifth of a second; a board
++    // slower than a Palm hands strokes over faster than they are taken, and
++    // the oldest samples were dropped (Graffiti read them wrong).
++    constexpr int PEN_QUEUE_SIZE = 128;
+ }  // namespace
+ 
+ static emuptr gBigROMEntry;
+ 
+-EmThreadSafeQueue<PenEvent> EmPalmOS::penEventQueue{EVENT_QUEUE_SIZE};
++EmThreadSafeQueue<PenEvent> EmPalmOS::penEventQueue{PEN_QUEUE_SIZE};
+ EmThreadSafeQueue<KeyboardEvent> EmPalmOS::keyboardEventQueue{EVENT_QUEUE_SIZE};
+-EmThreadSafeQueue<PenEvent> EmPalmOS::penEventQueueIncoming{EVENT_QUEUE_SIZE};
++EmThreadSafeQueue<PenEvent> EmPalmOS::penEventQueueIncoming{PEN_QUEUE_SIZE};
+ EmThreadSafeQueue<KeyboardEvent> EmPalmOS::keyboardEventQueueIncoming{EVENT_QUEUE_SIZE};
+ uint64 EmPalmOS::lastEventPromotedAt{0};
+ LocalID EmPalmOS::dbForLaunch{0};
+@@ -332,6 +336,8 @@ void EmPalmOS::QueueKeyboardEvent(KeyboardEvent evt) {
+     keyboardEventQueueIncoming.Put(evt);
+ }
+ 
++int EmPalmOS::PenEventsPending() { return penEventQueueIncoming.GetUsed() + penEventQueue.GetUsed(); }
++
+ bool EmPalmOS::HasPenEvent() { return penEventQueue.GetUsed() != 0; }
+ 
+ bool EmPalmOS::HasKeyboardEvent() { return keyboardEventQueue.GetUsed() != 0; }
+diff --git a/src/cloudpilot/emulator/EmPalmOS.h b/src/cloudpilot/emulator/EmPalmOS.h
+index a5638574..98ccc97f 100644
+--- a/src/cloudpilot/emulator/EmPalmOS.h
++++ b/src/cloudpilot/emulator/EmPalmOS.h
+@@ -31,6 +31,7 @@ class EmPalmOS {
+     static void QueueKeyboardEvent(KeyboardEvent evt);
+ 
+     static bool HasPenEvent();
++    static int PenEventsPending();  // PALM (RetroComputer)
+     static bool HasKeyboardEvent();
+     static PenEvent PeekPenEvent();
+ 
+diff --git a/src/cloudpilot/emulator/EmSession.h b/src/cloudpilot/emulator/EmSession.h
+index 91262126..6de0baa0 100644
+--- a/src/cloudpilot/emulator/EmSession.h
++++ b/src/cloudpilot/emulator/EmSession.h
+@@ -34,6 +34,13 @@ class EmSession {
+     bool SaveImage(SessionImage& image);
+     bool LoadImage(SessionImage& image);
+ 
++#ifdef PALM_HEAP_TABLES
++    // RetroComputer (after palm-emulator): the session keeps its own copy of the ROM only for
++    // SaveImage, which this frontend never calls (it saves RAM and the savestate). The frontend
++    // hands the ROM bank the very buffer it gave Initialize, so the session must not free it.
++    void ForgetRomImage() { romImage.release(); romSize = 0; }
++#endif
++
+     template <typename T>
+     void Save(T& savestate);
+     void Load(SavestateLoader<ChunkType>& loader);
+diff --git a/src/cloudpilot/emulator/hardware/EmBankDRAM.cpp b/src/cloudpilot/emulator/hardware/EmBankDRAM.cpp
+index 6aac4ff0..13e49dd7 100644
+--- a/src/cloudpilot/emulator/hardware/EmBankDRAM.cpp
++++ b/src/cloudpilot/emulator/hardware/EmBankDRAM.cpp
+@@ -165,7 +165,7 @@ void EmBankDRAM::SetBankHandlers(void) {
+ //		� EmBankDRAM::GetLong
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankDRAM::GetLong(emuptr address) {
++PALM_FAST uint32 EmBankDRAM::GetLong(emuptr address) {
+     if (address > dynamicHeapSize) return EmBankSRAM::GetLong(address);
+ 
+     if (CHECK_FOR_ADDRESS_ERROR && (address & 1) != 0) {
+@@ -180,7 +180,7 @@ uint32 EmBankDRAM::GetLong(emuptr address) {
+ //		� EmBankDRAM::GetWord
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankDRAM::GetWord(emuptr address) {
++PALM_FAST uint32 EmBankDRAM::GetWord(emuptr address) {
+     if (address > dynamicHeapSize) return EmBankSRAM::GetWord(address);
+ 
+     if (CHECK_FOR_ADDRESS_ERROR && (address & 1) != 0) {
+@@ -195,7 +195,7 @@ uint32 EmBankDRAM::GetWord(emuptr address) {
+ //		� EmBankDRAM::GetByte
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankDRAM::GetByte(emuptr address) {
++PALM_FAST uint32 EmBankDRAM::GetByte(emuptr address) {
+     if (address > dynamicHeapSize) return EmBankSRAM::GetByte(address);
+ 
+     return EmMemDoGet8(ram + address);
+@@ -205,7 +205,7 @@ uint32 EmBankDRAM::GetByte(emuptr address) {
+ //		� EmBankDRAM::SetLong
+ // ---------------------------------------------------------------------------
+ 
+-void EmBankDRAM::SetLong(emuptr address, uint32 value) {
++PALM_FAST void EmBankDRAM::SetLong(emuptr address, uint32 value) {
+     if (address > dynamicHeapSize) {
+         EmBankSRAM::SetLong(address, value);
+         return;
+@@ -229,7 +229,7 @@ void EmBankDRAM::SetLong(emuptr address, uint32 value) {
+ //		� EmBankDRAM::SetWord
+ // ---------------------------------------------------------------------------
+ 
+-void EmBankDRAM::SetWord(emuptr address, uint32 value) {
++PALM_FAST void EmBankDRAM::SetWord(emuptr address, uint32 value) {
+     if (address > dynamicHeapSize) {
+         EmBankSRAM::SetWord(address, value);
+         address &= ~1;
+@@ -252,7 +252,7 @@ void EmBankDRAM::SetWord(emuptr address, uint32 value) {
+ //		� EmBankDRAM::SetByte
+ // ---------------------------------------------------------------------------
+ 
+-void EmBankDRAM::SetByte(emuptr address, uint32 value) {
++PALM_FAST void EmBankDRAM::SetByte(emuptr address, uint32 value) {
+     if (address > dynamicHeapSize) {
+         EmBankSRAM::SetByte(address, value);
+         return;
+diff --git a/src/cloudpilot/emulator/hardware/EmBankROM.cpp b/src/cloudpilot/emulator/hardware/EmBankROM.cpp
+index d1fe882c..d1542b8f 100644
+--- a/src/cloudpilot/emulator/hardware/EmBankROM.cpp
++++ b/src/cloudpilot/emulator/hardware/EmBankROM.cpp
+@@ -56,6 +56,11 @@ static EmAddressBank gROMAddressBank = {
+ static uint32 gROMBank_Size;
+ static uint32 gManagedROMSize;
+ static uint32 gROMImage_Size;
++
++#ifdef PALM_HEAP_TABLES
++// The ROM bank's buffer, from the frontend (src/palm/palm_core.cpp): new[]'d, total bytes.
++uint8* PalmRomImage(size_t total, const uint8* buffer, size_t offset);
++#endif
+ static uint32 gROMBank_Mask;
+ static uint8* gROM_Memory;
+ 
+@@ -153,7 +158,7 @@ void EmBankROM::SetBankHandlers(void) {
+ //		� EmBankROM::GetLong
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankROM::GetLong(emuptr address) {
++PALM_FAST uint32 EmBankROM::GetLong(emuptr address) {
+ #if (CHECK_FOR_ADDRESS_ERROR)
+     if ((address & 1) != 0) {
+         AddressError(address, sizeof(uint32), true);
+@@ -170,7 +175,7 @@ uint32 EmBankROM::GetLong(emuptr address) {
+ //		� EmBankROM::GetWord
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankROM::GetWord(emuptr address) {
++PALM_FAST uint32 EmBankROM::GetWord(emuptr address) {
+ #if (CHECK_FOR_ADDRESS_ERROR)
+     if ((address & 1) != 0) {
+         AddressError(address, sizeof(uint16), true);
+@@ -187,7 +192,7 @@ uint32 EmBankROM::GetWord(emuptr address) {
+ //		� EmBankROM::GetByte
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankROM::GetByte(emuptr address) {
++PALM_FAST uint32 EmBankROM::GetByte(emuptr address) {
+     address &= gROMBank_Mask;
+ 
+     return EmMemDoGet8(gROM_Memory + address);
+@@ -373,7 +378,15 @@ bool EmBankROM::LoadROM(size_t len, const uint8* buffer) {
+ 
+     // Read in the ROM image.
+ 
++#ifdef PALM_HEAP_TABLES
++    // RetroComputer (after palm-emulator): the frontend may have read the ROM file into a buffer with
++    // room for the dummy small ROM in front, and then hands that buffer over (PalmRomImage, src/palm):
++    // one copy of the ROM instead of two, which is what a first boot on the Paper Mono was short of.
++    unique_ptr<uint8[]> romImage(PalmRomImage(gROMImage_Size, buffer, bufferOffset));
++    if (romImage.get() + bufferOffset != buffer)
++#else
+     auto romImage = make_unique<uint8[]>(gROMImage_Size);
++#endif
+ 
+     memcpy(romImage.get() + bufferOffset, buffer, len);
+ 
+diff --git a/src/cloudpilot/emulator/hardware/EmBankSRAM.cpp b/src/cloudpilot/emulator/hardware/EmBankSRAM.cpp
+index b8442bf4..5d0906b4 100644
+--- a/src/cloudpilot/emulator/hardware/EmBankSRAM.cpp
++++ b/src/cloudpilot/emulator/hardware/EmBankSRAM.cpp
+@@ -173,7 +173,7 @@ void EmBankSRAM::SetBankHandlers(void) {
+ //		� EmBankSRAM::GetLong
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankSRAM::GetLong(emuptr address) {
++PALM_FAST uint32 EmBankSRAM::GetLong(emuptr address) {
+ #if (CHECK_FOR_ADDRESS_ERROR)
+     if ((address & 1) != 0) {
+         AddressError(address, sizeof(uint32), true);
+@@ -190,7 +190,7 @@ uint32 EmBankSRAM::GetLong(emuptr address) {
+ //		� EmBankSRAM::GetWord
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankSRAM::GetWord(emuptr address) {
++PALM_FAST uint32 EmBankSRAM::GetWord(emuptr address) {
+ #if (CHECK_FOR_ADDRESS_ERROR)
+     if ((address & 1) != 0) {
+         AddressError(address, sizeof(uint16), true);
+@@ -207,7 +207,7 @@ uint32 EmBankSRAM::GetWord(emuptr address) {
+ //		� EmBankSRAM::GetByte
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmBankSRAM::GetByte(emuptr address) {
++PALM_FAST uint32 EmBankSRAM::GetByte(emuptr address) {
+     address &= gRAMBank_Mask;
+ 
+     return EmMemDoGet8(ram + address);
+@@ -217,7 +217,7 @@ uint32 EmBankSRAM::GetByte(emuptr address) {
+ //		� EmBankSRAM::SetLong
+ // ---------------------------------------------------------------------------
+ 
+-void EmBankSRAM::SetLong(emuptr address, uint32 value) {
++PALM_FAST void EmBankSRAM::SetLong(emuptr address, uint32 value) {
+ #if (CHECK_FOR_ADDRESS_ERROR)
+     if ((address & 1) != 0) {
+         AddressError(address, sizeof(uint32), false);
+@@ -248,7 +248,7 @@ void EmBankSRAM::SetLong(emuptr address, uint32 value) {
+ //		� EmBankSRAM::SetWord
+ // ---------------------------------------------------------------------------
+ 
+-void EmBankSRAM::SetWord(emuptr address, uint32 value) {
++PALM_FAST void EmBankSRAM::SetWord(emuptr address, uint32 value) {
+ #if (CHECK_FOR_ADDRESS_ERROR)
+     if ((address & 1) != 0) {
+         AddressError(address, sizeof(uint16), false);
+@@ -278,7 +278,7 @@ void EmBankSRAM::SetWord(emuptr address, uint32 value) {
+ //		� EmBankSRAM::SetByte
+ // ---------------------------------------------------------------------------
+ 
+-void EmBankSRAM::SetByte(emuptr address, uint32 value) {
++PALM_FAST void EmBankSRAM::SetByte(emuptr address, uint32 value) {
+     if (gMemAccessFlags.fProtect_SRAMSet) {
+         ProtectedAccess(address, sizeof(uint8), false);
+     }
+diff --git a/src/cloudpilot/emulator/hardware/EmCPU68K.cpp b/src/cloudpilot/emulator/hardware/EmCPU68K.cpp
+index be960ac7..4eadb361 100644
+--- a/src/cloudpilot/emulator/hardware/EmCPU68K.cpp
++++ b/src/cloudpilot/emulator/hardware/EmCPU68K.cpp
+@@ -60,6 +60,8 @@ int movem_next[256];    // (normally in newcpu.c)
+ 
+ #ifdef __EMSCRIPTEN__
+ cpuop_func* cpufunctbl_base;
++#elif defined(PALM_HEAP_TABLES)
++cpuop_func** cpufunctbl;  // palm-emulator: allocated by the frontend, see EmMemory.h
+ #else
+ cpuop_func* cpufunctbl[65536];  // (normally in newcpu.c)
+ #endif
+@@ -353,7 +355,19 @@ void EmCPU68K::DoSaveLoad(T& helper) {
+ //		� EmCPU68K::Execute
+ // ---------------------------------------------------------------------------
+ 
+-uint32 EmCPU68K::Execute(uint32 maxCycles) {
++#ifdef PALM_PROFILE
++// RetroComputer: where the time of the CPU loop goes, in the host CPU's own
++// cycles (ESP32-S3: CCOUNT, one instruction to read). palm_core.cpp prints it.
++#include "xtensa/core-macros.h"
++uint64_t gPalmProf[6];  // checks, fetch, opcode, cycle, special, instructions
++#define PROF_T() XTHAL_GET_CCOUNT()
++#define PROF_ADD(i, t0) do { uint32_t _t = PROF_T(); gPalmProf[i] += _t - (t0); t0 = _t; } while (0)
++#else
++#define PROF_T() 0
++#define PROF_ADD(i, t0) do { } while (0)
++#endif
++
++PALM_FAST uint32 EmCPU68K::Execute(uint32 maxCycles) {
+     // This function is the bottleneck for all 68K emulation.  It's
+     // important that it run as quickly as possible.  To that end,
+     // fine tune register allocation as much as we can by hand.
+@@ -377,6 +391,8 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+     // mode, and we need to wind our way back down to that spot.
+     // -----------------------------------------------------------------------
+ 
++    uint32_t prof_t = 0;
++    (void)prof_t;
+     if (regs.stopped) goto StoppedLoop;
+ 
+     while (1) {
+@@ -406,11 +422,13 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+         if (gDebugger.IsStopped() && !gSession->IsNested()) break;
+ #endif
+ 
++        prof_t = PROF_T();
+         if (MetaMemory::IsCPUBreak(m68k_getpc())) {
+             session->HandleInstructionBreak();
+         }
+ 
+         if (SuspendManager::IsSuspended() && !gSession->IsNested()) break;
++        PROF_ADD(0, prof_t);
+ 
+         // =======================================================================
+         // Execute the opcode.
+@@ -419,6 +437,7 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+         EmOpcode68K opcode;
+ 
+         opcode = EmMemGet16(pc);
++        PROF_ADD(1, prof_t);
+ #ifdef TRACE_FUNCTION_CALLS
+         traceFunctionCalls(opcode, pc);
+ #endif
+@@ -429,11 +448,16 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+         cycles = (cpufunctbl[opcode])(opcode);
+ #endif
+         fCurrentCycles += cycles;
++        PROF_ADD(2, prof_t);
+         // =======================================================================
+ 
+         // Perform periodic tasks.
+ 
+         CYCLE(false);
++        PROF_ADD(3, prof_t);
++#ifdef PALM_PROFILE
++        gPalmProf[5]++;
++#endif
+ 
+     StoppedLoop:
+ 
+@@ -445,7 +469,14 @@ uint32 EmCPU68K::Execute(uint32 maxCycles) {
+         // -----------------------------------------------------------------------
+ 
+         if (spcflags || regs.stopped) {
++#ifdef PALM_PROFILE
++            uint32_t prof_s = PROF_T();
++            const Bool stop = this->ExecuteSpecial(maxCycles);
++            PROF_ADD(4, prof_s);
++            if (stop) break;
++#else
+             if (this->ExecuteSpecial(maxCycles)) break;
++#endif
+         }
+ 
+         if (fCurrentCycles >= maxCycles) break;
+@@ -1171,8 +1202,12 @@ void EmCPU68K::InitializeUAETables(void) {
+         (cpuop_func**)malloc(0x10000 * sizeof(cpuop_func*));  // (normally in newcpu.c)
+ #endif
+ 
++#ifdef PALM_HEAP_TABLES
++    if (!cpufunctbl) cpufunctbl = (cpuop_func**)PalmTableAlloc(0x10000 * sizeof(cpuop_func*), "opcode table");
++#endif
++
+     unsigned long opcode;
+-    struct cputbl* tbl = op_smalltbl_3;
++    const struct cputbl* tbl = op_smalltbl_3;
+ 
+     for (opcode = 0; opcode < 65536; opcode++) {
+         cpufunctbl[opcode] = op_illg;
+diff --git a/src/cloudpilot/emulator/hardware/EmHAL.cpp b/src/cloudpilot/emulator/hardware/EmHAL.cpp
+index 69f6f59b..b99873ab 100644
+--- a/src/cloudpilot/emulator/hardware/EmHAL.cpp
++++ b/src/cloudpilot/emulator/hardware/EmHAL.cpp
+@@ -462,7 +462,7 @@ void EmHAL::RemoveCycleConsumer(CycleHandler handler, void* context) {
+     if (j < cycleConsumers.size()) cycleConsumers.resize(j);
+ }
+ 
+-void EmHAL::DispatchCycle(uint64 cycles, bool sleeping) {
++PALM_FAST void EmHAL::DispatchCycle(uint64 cycles, bool sleeping) {
+     for (auto consumer : cycleConsumers) consumer.handler(consumer.context, cycles, sleeping);
+ }
+ 
+diff --git a/src/cloudpilot/emulator/hardware/EmMemory.cpp b/src/cloudpilot/emulator/hardware/EmMemory.cpp
+index bab62f0f..965107d5 100644
+--- a/src/cloudpilot/emulator/hardware/EmMemory.cpp
++++ b/src/cloudpilot/emulator/hardware/EmMemory.cpp
+@@ -187,7 +187,11 @@
+ 
+ #pragma mark Globals
+ 
++#ifdef PALM_HEAP_TABLES
++EmAddressBank** gEmMemBanks;
++#else
+ EmAddressBank* gEmMemBanks[65536];  // (normally defined in memory.c)
++#endif
+ 
+ Bool gPCInRAM;
+ Bool gPCInROM;
+@@ -276,7 +280,12 @@ bool Memory::Initialize(const uint8* romBuffer, size_t romSize, EmDevice& device
+ 
+     // Clear everything out.
+ 
++#ifdef PALM_HEAP_TABLES
++    if (!gEmMemBanks) gEmMemBanks = (EmAddressBank**)PalmTableAlloc(65536 * sizeof(EmAddressBank*), "memory banks");
++    memset(gEmMemBanks, 0, 65536 * sizeof(EmAddressBank*));
++#else
+     memset(gEmMemBanks, 0, sizeof(gEmMemBanks));
++#endif
+ 
+     // Initialize the valid memory banks.
+ 
+diff --git a/src/cloudpilot/emulator/hardware/EmMemory.h b/src/cloudpilot/emulator/hardware/EmMemory.h
+index cd78bb9f..1e70f27a 100644
+--- a/src/cloudpilot/emulator/hardware/EmMemory.h
++++ b/src/cloudpilot/emulator/hardware/EmMemory.h
+@@ -63,7 +63,16 @@ typedef struct EmAddressBank {
+ 
+ #ifndef ECM_DYNAMIC_PATCH
+ 
++#ifdef PALM_HEAP_TABLES
++// palm-emulator: allocated by the frontend (PalmTableAlloc), so a small target can choose the memory.
++extern EmAddressBank** gEmMemBanks;
++#ifdef __cplusplus
++extern "C"
++#endif
++void* PalmTableAlloc(unsigned long bytes, const char* what);
++#else
+ extern EmAddressBank* gEmMemBanks[65536];
++#endif
+ 
+ #else  // ECM_DYNAMIC_PATCH
+ 
+diff --git a/src/cloudpilot/emulator/hardware/EmRegsEZ.cpp b/src/cloudpilot/emulator/hardware/EmRegsEZ.cpp
+index c63432d8..0b812976 100644
+--- a/src/cloudpilot/emulator/hardware/EmRegsEZ.cpp
++++ b/src/cloudpilot/emulator/hardware/EmRegsEZ.cpp
+@@ -74,7 +74,7 @@ namespace {
+     constexpr long hwrEZ328LcdPageSize = 0x00020000;  // 128K
+     constexpr long hwrEZ328LcdPageMask = 0xFFFE0000;
+ 
+-    void cycleThunk(void* context, uint64 cycles, bool sleeping) {
++    PALM_FAST void cycleThunk(void* context, uint64 cycles, bool sleeping) {
+         ((EmRegsEZ*)context)->Cycle(cycles, sleeping);
+     }
+ 
+@@ -784,7 +784,7 @@ uint32 EmRegsEZ::GetAddressRange(void) { return kMemorySize; }
+ // Emulator::Execute.  Interestingly, the loop runs 3% FASTER if this function
+ // is in its own separate function instead of being inline.
+ 
+-void EmRegsEZ::Cycle(uint64 systemCycles, Bool sleeping) {
++PALM_FAST void EmRegsEZ::Cycle(uint64 systemCycles, Bool sleeping) {
+     if (unlikely(afterLoad)) {
+         DispatchPwmChange();
+         afterLoad = false;
+diff --git a/src/cloudpilot/emulator/patch/EmPatchModuleSys.cpp b/src/cloudpilot/emulator/patch/EmPatchModuleSys.cpp
+index 3d99896b..8210bb8c 100644
+--- a/src/cloudpilot/emulator/patch/EmPatchModuleSys.cpp
++++ b/src/cloudpilot/emulator/patch/EmPatchModuleSys.cpp
+@@ -103,7 +103,11 @@ namespace {
+     CallROMType HeadpatchPenCalibrate(void) {
+         EmAssert(gSession);
+ 
+-        if (gSession->GetDevice().HasCustomDigitizerTransform()) {
++        // PALM (RetroComputer): Palm OS 2's setup never accepts the second
++        // target with the transform above; take the identity calibration
++        // there as the HandEra's does.
++        if (gSession->GetDevice().HasCustomDigitizerTransform() || gSystemState.OSMajorVersion() < 3) {
++            fprintf(stderr, "palm: PenCalibrate taken as identity\n");
+             InstallCalibrationInfo();
+ 
+             CALLED_SETUP("Err", "void");
+diff --git a/src/cloudpilot/emulator/uae/cpudefs.c b/src/cloudpilot/emulator/uae/cpudefs.c
+index 8eb0534f..0887147b 100644
+--- a/src/cloudpilot/emulator/uae/cpudefs.c
++++ b/src/cloudpilot/emulator/uae/cpudefs.c
+@@ -2,7 +2,7 @@
+ #include "sysdeps.h"
+ #include "options.h"
+ #include "readcpu.h"
+-struct instr_def defs68k[] = {
++const struct instr_def defs68k[] = {
+ { 60, 0, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}, 65535, 0, 0, { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }  }, 16, "ORSR.B  #1"},
+ { 124, 0, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}, 65535, 0, 2, { { 3, 5 }, { 3, 5 }, { 3, 5 }, { 3, 5 }, { 3, 5 }  }, 16, "ORSR.W  #1"},
+ { 192, 8, {17,17,11,11,11,12,12,12,0,0,0,0,0,0,0,0}, 63936, 2, 0, { { 3, 5 }, { 3, 5 }, { 3, 5 }, { 3, 5 }, { 3, 5 }  }, 17, "CHK2.z  #1,s[!Dreg,Areg,Aipi,Apdi,Immd]"},
+diff --git a/src/cloudpilot/emulator/uae/cpustbl.c b/src/cloudpilot/emulator/uae/cpustbl.c
+index 0f4ae268..a31ae074 100644
+--- a/src/cloudpilot/emulator/uae/cpustbl.c
++++ b/src/cloudpilot/emulator/uae/cpustbl.c
+@@ -3,7 +3,7 @@
+ #pragma GCC diagnostic ignored "-Wmissing-braces"
+ #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+ 
+-struct cputbl op_smalltbl_3[] = {
++const struct cputbl op_smalltbl_3[] = {
+ { op_0_3, 0, 0, 0, 2, 0 }, /* OR */
+ { op_10_3, 0, 16, 0, 3, 1 }, /* OR */
+ { op_18_3, 0, 24, 0, 3, 1 }, /* OR */
+diff --git a/src/cloudpilot/emulator/uae/newcpu.h b/src/cloudpilot/emulator/uae/newcpu.h
+index 0e0c8392..e8a61ae1 100644
+--- a/src/cloudpilot/emulator/uae/newcpu.h
++++ b/src/cloudpilot/emulator/uae/newcpu.h
+@@ -132,7 +132,7 @@ extern uaecptr last_fault_for_exception_3;
+ #define CPU_OP_NAME(a) op ## a
+ 
+ /* 68000 */
+-extern struct cputbl op_smalltbl_3[];
++extern const struct cputbl op_smalltbl_3[];
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/src/cloudpilot/emulator/uae/readcpu.h b/src/cloudpilot/emulator/uae/readcpu.h
+index f2771870..e8f32572 100644
+--- a/src/cloudpilot/emulator/uae/readcpu.h
++++ b/src/cloudpilot/emulator/uae/readcpu.h
+@@ -71,7 +71,7 @@ struct instr_def {
+     const char *opcstr;
+ };
+ 
+-extern struct instr_def defs68k[];
++extern const struct instr_def defs68k[];
+ extern int n_defs68k;
+ 
+ extern struct instr {

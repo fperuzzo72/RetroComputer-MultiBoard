@@ -15,3 +15,7 @@
 	url = https://github.com/libretro/scummvm.git
 	shallow = true
 	ignore = untracked
+[submodule "third_party/cloudpilot-emu"]
+	path = third_party/cloudpilot-emu
+	url = https://github.com/cloudpilot-emu/cloudpilot-emu
+	ignore = dirty
