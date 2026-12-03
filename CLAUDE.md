@@ -910,7 +910,9 @@ PALM_SPEED / PALM_BURST / PALM_COALESCE to play the board's slowness.
   fails (-6, seen in palmhost). The hash is written only after the
   session holding it is saved. `tools/palm_datebook` builds the same file
   on the Mac; it is byte for byte palm-emulator's agenda2datebook.py on
-  three cards. `palm agenda` on the console forces it.
+  three cards. `palm agenda` on the console forces it. **Seen by the
+  owner in the Date Book on the Paper Mono and the PaperS3**: "está tudo
+  lá".
 - `where on`/`off` in palmhost histograms the PC; the ROM's MacsBug names
   resolve with the big ROM based at 0x10C08000.
 
