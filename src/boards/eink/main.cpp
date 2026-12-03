@@ -195,6 +195,7 @@ static void power_off_now(void)
     frontlight_off();
     panel_request_full();
     panel_service();
+    panel_power_down();   /* as CrossPlay: no charge left on the panel */
 #if EINK_POWER_BUTTON
     Serial.flush();
     if (freeink::m5pm1::requestShutdown()) delay(1000);   /* the PMIC drops the power */

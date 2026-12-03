@@ -793,6 +793,12 @@ touch right, saves to the card, the five computers unchanged.
   wrapped on even milliseconds and put the box up before the Agenda drew
   (it takes ~380ms). `desligar` on the console does the same. Seen right
   by the owner. The PaperS3's side button never reaches the firmware.
+  **The panel is powered down before the cut** (panel_power_down():
+  epd.deepSleep(), the controller's high voltage off and its deep sleep,
+  as CrossPlay does before its PMIC shutdown). Cut with the controller
+  still powered, the screens before the last one came back through it,
+  faintly, within minutes of lying off (the owner's photo, 2026-12-03);
+  with it, the screen stayed clean.
 - **The Paper Mono's frontlight at CrossPlay's level** (2026-12-02,
   `frontlight.cpp`): at boot the RetroComputer reads `frontlightOn` and
   `frontlightBrightness` (0-100) from CrossPlay's /.crosspoint/settings.json

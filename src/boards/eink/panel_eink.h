@@ -41,6 +41,9 @@ bool panel_service(void);
 /* The next refresh is a full one, which clears the ghosts. */
 void panel_request_full(void);
 
+/* The controller powered down and asleep, before the power is cut. */
+void panel_power_down(void);
+
 /* The machine's own 1-bit picture, for the serial console. NULL before
  * the machine has attached one. */
 #include <stdint.h>

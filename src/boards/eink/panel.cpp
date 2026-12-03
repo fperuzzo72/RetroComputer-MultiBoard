@@ -234,6 +234,22 @@ void panel_diag(void)
 
 void panel_request_full(void) { full_requested = true; }
 
+/* Before the power is cut: the controller's high voltage off and the
+ * controller asleep, as CrossPlay does (display.deepSleep() before its
+ * PMIC shutdown). Cut with the controller still powered, the charge left
+ * on the panel drew the screens before it back up through the last one,
+ * faintly, over the hours the device lay off (the owner's photo,
+ * 2026-12-03). The controller is otherwise never put to sleep here (see
+ * panel_controller_sleeps): only on the way out. */
+void panel_power_down(void)
+{
+#if !EINK_FAST_PANEL
+    panel_canvas_lock();
+    epd.deepSleep();
+    panel_canvas_unlock();
+#endif
+}
+
 /* The Mac's picture onto the canvas when it has changed, other than by the
  * caret blinking: scaled, centred, the right way up (picture.h). */
 static bool mono_to_canvas(void)
