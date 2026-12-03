@@ -104,7 +104,9 @@ extern "C" {
 #define MAXCARTS    2       /* Number of user cartridges     */
 #define MAXMAPPERS  8       /* Total defined MegaROM mappers */
 #define MAXCHUNKS   256     /* Max number of memory blocks   */
+#ifndef MAXCHEATS           /* RetroComputer: the e-ink boards set it smaller */
 #define MAXCHEATS   256     /* Max number of cheats          */
+#endif
 
 #define MAXCHANNELS (AY8910_CHANNELS+YM2413_CHANNELS)
   /* Number of sound channels used by the emulation */

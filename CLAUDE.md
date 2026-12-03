@@ -863,7 +863,18 @@ PALM_SPEED / PALM_BURST / PALM_COALESCE to play the board's slowness.
   reads** (a 128-slot table beside gEmMemBanks, skipping the bank table and
   the indirect call) was measured slower, 34.2% against 36.2-37.3% on the
   same session: the read itself, in PSRAM, is the cost, and the inline
-  check fattened the IRAM handlers. Removed; do not redo it. The clock rate changes after
+  check fattened the IRAM handlers. Removed; do not redo it.
+- **The Palm's cost to the other machines** (2026-12-03): the core's
+  statics are ~22kB of internal RAM on every machine and its IRAM code
+  more, and with them the Mac's BLE could not get the 30kB block its
+  controller asks for (`BLE_INIT: Malloc failed`, then a crash and a
+  restart into the Mac again). Not the hot handlers alone: with none in
+  IRAM it still failed at 38kB free. What gave it back: fMSX's cheat
+  tables (MCFEntries, CheatCodes, 37kB) cut to MAXCHEATS=8 on the e-ink
+  boards; nothing here loads a .CHT/.MCF. The Mac then had 67kB before
+  BLE and 27.6kB after; the MSX 55kB and 15.2kB. To switch machines with
+  nobody at the board: reset (esptool chip-id), `t X Y` ~3.8s later in
+  the boot menu, `d` dumps the panel to see where. The clock rate changes after
   boot (PLL 4 to ~16.6MHz): read it every time.
 - **The pen, which is what made Graffiti work**: with the finger down the
   Palm OS polls EvtGetPen in a loop and takes a position every ~7ms of its
