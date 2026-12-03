@@ -331,6 +331,60 @@ static bool save_session(void)
     return ok;
 }
 
+/* Apps from the card: every .prc and .pdb in /palm/instalar goes into the
+ * Palm once its UI is up (and on `palm instala`), then moves to
+ * /palm/instalados and the session is saved. The launcher does not rescan
+ * while it is open, so Memo Pad is opened after an install: the home
+ * button then shows the new icons. */
+#define INSTALL_DIR "/palm/instalar"
+#define INSTALLED_DIR "/palm/instalados"
+static uint32_t install_release_ms;
+
+static int install_from_card(void)
+{
+    SDCardManager &sd = SDCardManager::getInstance();
+    FsFile dir = sd.open(INSTALL_DIR);
+    if (!dir || !dir.isDirectory()) return 0;
+    sd.mkdir(INSTALLED_DIR, true);
+    char names[24][64];
+    int n = 0;
+    FsFile f;
+    while (n < 24 && f.openNext(&dir, O_RDONLY)) {
+        char name[64];
+        f.getName(name, sizeof name);
+        const size_t len = strlen(name);
+        if (!f.isDirectory() && len > 4 && (!strcasecmp(name + len - 4, ".prc") || !strcasecmp(name + len - 4, ".pdb")))
+            strcpy(names[n++], name);
+        f.close();
+    }
+    dir.close();
+    int done = 0;
+    for (int i = 0; i < n; i++) {
+        char from[96], to[96];
+        snprintf(from, sizeof from, INSTALL_DIR "/%s", names[i]);
+        snprintf(to, sizeof to, INSTALLED_DIR "/%s", names[i]);
+        FsFile in = sd.open(from);
+        const unsigned long size = in ? in.fileSize() : 0;
+        unsigned char *buf = size ? (unsigned char *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM) : nullptr;
+        const bool read = buf && in.read(buf, size) == (int)size;
+        in.close();
+        const int res = read ? palm_install(buf, size) : 0;
+        free(buf);
+        Serial.printf("palm: install %s (%lu bytes): %s\n", names[i], size,
+                      res == 1 ? "ok" : res == 2 ? "ok, the Palm wants a reset" : "FAILED");
+        if (res >= 1) {
+            done++;
+            if (sd.exists(to)) sd.remove(to);
+            sd.rename(from, to);
+        }
+    }
+    if (done) {
+        palm_button(PALM_BTN_APP4, 1);
+        install_release_ms = millis() | 1;
+    }
+    return done;
+}
+
 static bool restore_session(void)
 {
     FsFile f = SDCardManager::getInstance().open(SESSION_PATH);
@@ -353,7 +407,7 @@ static bool restore_session(void)
 static uint64_t stat_emu, stat_busy_us, stat_t0, stat_cpu_us, stat_cpu_emu;   /* stat_emu: emulated microseconds */
 static uint64_t boot_us, boot_ui_us;
 static double boot_ui_emu;
-static volatile bool want_save, want_stats, want_bench;
+static volatile bool want_save, want_stats, want_bench, want_install;
 
 /* `palm bench`: a fixed workload to time the CPU by. The hardware buttons
  * in turn (Date Book, Address, To Do, Memo, Date Book), 3s apart, and the
@@ -525,6 +579,7 @@ static void p_run(void)
             stroke_up = 0;
         }
         if (!boot_ui_us && palm_ui_ready()) {
+            want_install = true;
             boot_ui_us = esp_timer_get_time();
             boot_ui_emu = total_emu / 1e6;
             Serial.printf("palm: UI up %s after %.2fs of wall, %.2fs emulated\n", restored ? "(restored)" : "",
@@ -556,7 +611,15 @@ static void p_run(void)
             }
         }
         if (ms - last_stats >= 10000 || want_stats) { want_stats = false; last_stats = ms; stats_line(); }
-        if (want_save) { want_save = false; save_session(); }
+        if (want_install && boot_ui_us && palm_power_on()) {
+            want_install = false;
+            if (install_from_card()) want_save = true;
+        }
+        if (install_release_ms && millis() - install_release_ms > 300) {
+            palm_button(PALM_BTN_APP4, 0);
+            install_release_ms = 0;
+        }
+        if (want_save && !install_release_ms) { want_save = false; save_session(); }
         bench_service();
         if (board_power_off_pending()) {
             save_session();
@@ -584,16 +647,18 @@ static void p_switch_to(int entry) { (void)entry; }
 
 /*   palm bench    time the CPU on a fixed workload (bench_service)
  *   palm salva    the session to the card now
+ *   palm instala  install /palm/instalar's .prc and .pdb now
  *   s             speed over the last stretch */
 static int p_debug_command(const char *line)
 {
     if (!strcmp(line, "palm salva")) { want_save = true; return 1; }
     if (!strcmp(line, "s")) { want_stats = true; return 1; }
     if (!strcmp(line, "palm bench")) { want_bench = true; return 1; }
+    if (!strcmp(line, "palm instala")) { want_install = true; return 1; }
     return 0;
 }
 
-static const char *p_debug_help(void) { return "palm salva | palm bench | s"; }
+static const char *p_debug_help(void) { return "palm salva | palm instala | palm bench | s"; }
 
 extern "C" const Machine palm_machine = {
     "Palm V",

@@ -859,7 +859,11 @@ PALM_SPEED / PALM_BURST / PALM_COALESCE to play the board's slowness.
   every machine. SCons does not see the forced header: delete cpuemu.c.o
   when the list changes. Measuring the memory accessors (PALM_PROFILE_MEM)
   costs a quarter of the speed itself. -Os for the core changed nothing.
-  The owner, with a stylus: "bem usável". The clock rate changes after
+  The owner, with a stylus: "bem usável". **A direct path for RAM and ROM
+  reads** (a 128-slot table beside gEmMemBanks, skipping the bank table and
+  the indirect call) was measured slower, 34.2% against 36.2-37.3% on the
+  same session: the read itself, in PSRAM, is the cost, and the inline
+  check fattened the IRAM handlers. Removed; do not redo it. The clock rate changes after
   boot (PLL 4 to ~16.6MHz): read it every time.
 - **The pen, which is what made Graffiti work**: with the finger down the
   Palm OS polls EvtGetPen in a loop and takes a position every ~7ms of its
@@ -875,7 +879,15 @@ PALM_SPEED / PALM_BURST / PALM_COALESCE to play the board's slowness.
   second target on the host; PenCalibrate is taken as identity below OS 3.
 - The bottom row is the hardware buttons with the ROM's own icons (the
   Buttons panel's Tbmp 1000-1004, palm_rom_icons), the rocker as arrows.
-- Install apps while another app is open: the launcher does not rescan.
+- **Apps from the card**: every .prc/.pdb in /palm/instalar is installed
+  once the UI is up (or on `palm instala`), moved to /palm/instalados, and
+  the session saved; Memo Pad is opened after, because the launcher does
+  not rescan while it is open. On the device since 2026-12-03: Bejeweled!,
+  Mars Needs Cows, Mummy Maze, LoanWiz Pro (the owner's choice: the games
+  that run on 3.3 and LoanWiz; Solitaire is a Fatal Exception, SplashMoney
+  and SplashID want OS 4, and a Palm Vx's 8MB RAM does not fit in 8MB of
+  PSRAM). They came from the Kindle's Vx session (palm-emulator's preview,
+  `backup:`).
 - `where on`/`off` in palmhost histograms the PC; the ROM's MacsBug names
   resolve with the big ROM based at 0x10C08000.
 
