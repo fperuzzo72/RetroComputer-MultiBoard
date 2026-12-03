@@ -88,7 +88,7 @@ static bool caret_only(int first, int last)
     for (int y = first; y <= last; y++)
         for (int x = 0; x < PALM_LCD_W; x++) {
             const int i = y * PALM_LCD_W + x;
-            if ((lcd[i] >= 2) == (shown[i] >= 2)) continue;
+            if (lcd[i] == shown[i]) continue;
             if (x < c0) c0 = x;
             if (x > c1) c1 = x;
             if (y0 < 0) y0 = y;
@@ -186,12 +186,31 @@ static void draw_static(uint8_t *c)
     }
 }
 
+/* The Palm's four greys on a 1-bit panel: an ordered 2x2 dither, fixed
+ * to the panel's pixels. Light grey is one black pixel in four, dark grey
+ * three, close to the Palm's own 1/3 and 2/3. A Palm pixel is at least 3x3
+ * panel pixels, so the pattern reads as a grey and not as noise; black and
+ * white, all the OS draws, come out as before. */
+static inline int dither_black(int level, int x, int y)
+{
+    if (level <= 0) return 0;
+    if (level >= 3) return 1;
+    const int corner = (x & 1) && (y & 1);     /* 1 of the 4 */
+    return level == 1 ? corner : !corner;
+}
+
 static void draw_lcd_rows(uint8_t *c, int first, int last)
 {
     for (int y = first; y <= last; y++)
         for (int x = 0; x < PALM_LCD_W; x++) {
-            const int black = lcd[y * PALM_LCD_W + x] >= 2;
-            fill(c, PS(x), LCD_Y + PS(y), PS(x + 1) - PS(x), PS(y + 1) - PS(y), black);
+            const int level = lcd[y * PALM_LCD_W + x];
+            const int x0 = PS(x), x1 = PS(x + 1), y0 = LCD_Y + PS(y), y1 = LCD_Y + PS(y + 1);
+            if (level == 0 || level >= 3) {
+                fill(c, x0, y0, x1 - x0, y1 - y0, level >= 3);
+                continue;
+            }
+            for (int j = y0; j < y1; j++)
+                for (int i = x0; i < x1; i++) px(c, i, j, dither_black(level, i, j));
         }
 }
 

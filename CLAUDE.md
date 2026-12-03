@@ -917,6 +917,12 @@ stays chosen across full and Lite.
   columns of 3 and 4; PS() in palm_machine.cpp), the button bar in what is
   left. On the Paper Mono PS() is exactly 3x and nothing moved. 40% of a
   Palm V there, 36-37% on the Paper Mono.
+- **The Palm's four greys are dithered** (2x2 ordered, fixed to the
+  panel's pixels: light grey 1 of 4 black, dark grey 3 of 4). Both panels
+  are driven 1-bit, the PaperS3's fast mode too; real greys there would
+  be a new driver or the ~400ms waveform. The games in 2-bit (Mummy Maze,
+  Mars Needs Cows) were "bem ruins" in black and white; the owner on the
+  PaperS3 with the dither: "Ficou bom".
 - **The session saves itself 30s after the last touch**: the PaperS3's
   side button never reaches the firmware, and a reset lost everything
   since the last `palm salva`.
