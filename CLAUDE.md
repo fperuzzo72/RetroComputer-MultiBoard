@@ -1111,6 +1111,40 @@ panel, so the picture is the right way round and touch drives the pointer.
   `~/github/_backups/papermono-2026-09-28/`; writing back `pm_ota.bin`
   returns to CrossPlay. Never `pio run -t upload` here: it writes app0.
 
+## The ROMs on this Mac (listed 2026-12-03)
+
+All gitignored; never commit or publish any of them. In the checkout:
+
+- `hotbi13p/`: the Hotbit HB-8000's own dumped BIOS, `hotbit13p.rom`
+  (MD5 e113b7f5...), the source of src/msx/hotbit_bios_data.c, with
+  MAME's printer and sound ROMs beside it (not used here).
+- `roms/mac/`: `macplus.rom` (the v3 ROM, 4D1F8172), `papermac.img` (the
+  disc built in; `boot.img` is the same file), `system608.img`,
+  `system701.img`.
+- `roms/c64/`: kernal, basic, chargen, 1541 (tools/make_c64_roms.py
+  patches the KERNAL).
+- `roms/pc/EGA.CPI`: the code page 437 font (tools/make_pc_font.py).
+- `roms/palm/`: `Palm-V-3.3-en.rom` (MD5 6b347dad..., the one the card
+  carries as /palm/Palm-V-3.3-en.rom) and `Palm-OS-2.0-Pro-en.rom` (the
+  one measured no faster).
+- `roms/TK95.ROM`: a TK95 (Spectrum clone) ROM, 16kB.
+- `roms/spectrum/`: the 30 tapes; `roms/spectrum-snaps/` the 28
+  snapshots made from them; `roms/spectrum-tapes-kept/` Avalon and
+  Thrust, which would not convert.
+
+**Palm ROMs outside the checkout**: `~/Downloads/Palm OS ROMS/` holds the
+owner's collection: Palm V 3.1, 3.3 and **4.0** (`Palm-V-4.0.rom`), Vx
+4.0 and 4.1, IIIx 3.1, IIIx/V 4.1, III 3.3 and 3.5, IIIc 4.0, the 3.5
+colour ROM, VIIx 3.5, m100 3.51, m105 3.5.1, m125, m130, m500, m505,
+m515, m520, the 2.0 Pro and Personal, Tungsten W, E2, E3 (CloudPilot),
+TX, i705, AlphaSmart Dana and rePalm. The palm-emulator checkout has
+only the V 3.3. RetroArch's bios folder in iCloud also has palmos40
+(m500) and palmos41 (m515).
+
+**The Palm stays on OS 3.3** (the owner's choice, 2026-12-03, with the
+3.5 ROMs in hand). 3.5 brings colour, 16 greys and the command bar,
+none of which a 1-bit panel shows, and is heavier at 35-40% of a Palm V.
+
 ## Licensing (do not relax this casually)
 
 `LICENSE` at the repo root is MIT but explicitly scoped (see its "NOTE ON
